@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import LoyaltyAdminView, { copy } from "./LoyaltyAdminView";
+import BusinessSupportView from "./BusinessSupportView";
 
 
 
@@ -39,6 +40,9 @@ export default function LoyaltyAdmin() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [moreEvents, setMoreEvents] = useState(false);
+  const [support, setSupport] = useState(null);
+  const supportRequest = useRef(0);
+  const supportMutation = useRef(false);
 
   const cursor = useRef(0);
   const running = useRef(false);
@@ -47,6 +51,11 @@ export default function LoyaltyAdmin() {
 
   const reportError = useCallback((err, mutation = false) => {
     if (!mounted.current) return;
+
+    if (err.status === 401 || err.status === 403) {
+      supportRequest.current++;
+      setSupport(null);
+    }
 
     if (err.status === 401) {
       setBusinesses(null);
@@ -131,6 +140,8 @@ export default function LoyaltyAdmin() {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       event => {
         if (event === "SIGNED_OUT") {
+          supportRequest.current++;
+          setSupport(null);
           setBusinesses(null);
           setEvents([]);
           window.location.replace("/admin/login");
@@ -180,11 +191,102 @@ export default function LoyaltyAdmin() {
   }
 
 
+  async function manageBusiness(business) {
+    if (business.status !== "active" || business.deletion_status) return;
+
+    const id = ++supportRequest.current;
+    setSupport({business, loading: true, data: null, error: false});
+
+    try {
+      const result = await adminRequest({
+        action: "support_overview",
+        businessId: business.id
+      });
+
+      if (result.support?.businessId !== business.id)
+        throw Error("Unexpected business configuration");
+
+      if (mounted.current && supportRequest.current === id)
+        setSupport({business, loading: false, data: result.support, error: false});
+
+    } catch (err) {
+      if (!mounted.current || supportRequest.current !== id) return;
+
+      if (err.status === 401 || err.status === 403) {
+        reportError(err);
+      } else {
+        setSupport({business, loading: false, data: null, error: true});
+      }
+    }
+  }
+
+  async function mutateSupport(action, fields) {
+    if (!support?.data || support.loading || supportMutation.current) return;
+
+    supportMutation.current = true;
+
+    const business = support.business;
+    const id = ++supportRequest.current;
+
+    setSupport({...support, loading: true, error: false});
+
+    try {
+      await adminRequest({
+        action, businessId: business.id, ...fields
+      });
+
+      if (mounted.current && supportRequest.current === id)
+        await manageBusiness(business);
+
+    } catch (err) {
+      if (mounted.current && supportRequest.current === id) {
+        if (err.status === 401 || err.status === 403) {
+          reportError(err);
+        } else {
+          setSupport({business, loading: false, data: null, error: true});
+        }
+      }
+    } finally {
+      supportMutation.current = false;
+    }
+  }
+
+  function closeSupport() {
+    supportRequest.current++;
+    setSupport(null);
+  }
+
+  useEffect(() => {
+    if (!support || !businesses) return;
+
+    const current = businesses.find(b => b.id === support.business.id);
+
+    if (!current || current.status !== "active" || current.deletion_status) {
+      supportRequest.current++;
+      setSupport(null);
+    }
+  }, [businesses, support]);
+
+  if (support) {
+    return (
+      <BusinessSupportView
+        lang={lang}
+        {...support}
+        close={closeSupport}
+        refresh={() => manageBusiness(support.business)}
+        claimAccess={code => mutateSupport("support_claim", {code})}
+        saveSettings={fields => mutateSupport("support_update", {
+          ...fields, expectedRevision: support.data.settingsRevision
+        })}
+      />
+    );
+  }
+
   return (
     <LoyaltyAdminView
       {...{
         lang, setLang, businesses, events, search, setSearch,
-        busy, error, notice, moreEvents, refresh, changeStatus
+        busy, error, notice, moreEvents, refresh, changeStatus, manageBusiness
       }}
     />
   );

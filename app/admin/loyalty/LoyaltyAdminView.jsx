@@ -13,6 +13,7 @@ export const copy = {
     status: "Status",
     registered: "Registered",
     action: "Action",
+    manage: "Manage",
     suspend: "Suspend",
     reactivate: "Reactivate",
     deleting: "Deletion in progress",
@@ -47,6 +48,7 @@ export const copy = {
     status: "Estado",
     registered: "Registro",
     action: "Acción",
+    manage: "Administrar",
     suspend: "Suspender",
     reactivate: "Reactivar",
     deleting: "Eliminación en proceso",
@@ -73,7 +75,7 @@ export const copy = {
 
 export default function LoyaltyAdminView({
   lang, setLang, businesses, events, search, setSearch,
-  busy, error, notice, moreEvents, refresh, changeStatus
+  busy, error, notice, moreEvents, refresh, changeStatus, manageBusiness
 }) {
   const t = copy[lang];
 
@@ -209,6 +211,16 @@ export default function LoyaltyAdminView({
                         <td className="p-4 font-medium">{b.customers}</td>
                         <td className="p-4 text-gray-600">{formatDate(b.registered_at)}</td>
                         <td className="p-4">
+                          <div className="flex flex-wrap gap-2">
+                          {b.status === "active" && !b.deletion_status && (
+                            <button
+                              disabled={busy || Boolean(error)}
+                              onClick={() => manageBusiness(b)}
+                              className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 font-semibold text-emerald-800 disabled:opacity-40"
+                            >
+                              {t.manage}
+                            </button>
+                          )}
                           {!b.deletion_status && (
                             <button
                               disabled={busy || Boolean(error)}
@@ -222,6 +234,7 @@ export default function LoyaltyAdminView({
                               {b.status === "active" ? t.suspend : t.reactivate}
                             </button>
                           )}
+                          </div>
                         </td>
                       </tr>
                     ))}

@@ -304,6 +304,12 @@ if (loading) return <p className="p-6">Loading admin panel...</p>;
             Control center for businesses, barbers, and appointments.
           </p>
         </div>
+      <a
+          href="/admin/loyalty"
+          className="rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white"
+        >
+          Loyalty
+        </a>
       </header>
       <div className="mt-4">
         <a

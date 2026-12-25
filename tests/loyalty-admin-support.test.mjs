@@ -327,3 +327,148 @@ test("Owner authorization required before editing fields appear", () => {
 
   assert.doesNotMatch(render(Date.now()-1000), /Save setup changes/);
 });
+
+
+import { submitSupportLaunch } from "../lib/loyalty-dashboard-handoff.mjs";
+
+const dashboardEnv = {
+  ...writable,
+  FLOWPAYDR_BOOKING_LOYALTY_DASHBOARD_SUPPORT: "APPROVED"
+};
+
+const launchAction = {
+  action: "support_dashboard_launch",
+  businessId: "demo-A"
+};
+
+test("Dashboard launch has an independent release lock", async () => {
+  const handler = createHandler({
+    authenticate: authorized,
+    env: writable,
+    transport: async () => assert.fail("Locked launch reached server")
+  });
+
+  assert.equal((await handler(request(launchAction))).status, 503);
+});
+
+test("Dashboard launch uses verified administrator identity", async () => {
+  const result = {
+    launchToken: "f".repeat(64),
+    expiresAt: Date.now()+60000
+  };
+
+  const handler = createHandler({
+    authenticate: authorized,
+    env: dashboardEnv,
+    transport: async (url,options) => {
+      assert.deepEqual(JSON.parse(options.body.toString()), {
+        ...launchAction, actorId
+      });
+
+      return Response.json({...result, privateValue:"excluded"});
+    }
+  });
+
+  const response = await handler(request(launchAction));
+
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get("cache-control"),"no-store");
+
+  assert.deepEqual(await response.json(), {
+    businessId:"demo-A", ...result
+  });
+});
+
+test("Expired or malformed dashboard tokens rejected", async () => {
+  for (const result of [
+    {launchToken:"invalid", expiresAt:Date.now()+60000},
+    {launchToken:"f".repeat(64), expiresAt:Date.now()-1000}
+  ]) {
+    const handler = createHandler({
+      authenticate: authorized,
+      env: dashboardEnv,
+      transport: async () => Response.json(result)
+    });
+
+    assert.equal((await handler(request(launchAction))).status,503);
+  }
+});
+
+test("Both platforms must enable dashboard access", async () => {
+  for (const config of [writable,dashboardEnv]) {
+    const handler = createHandler({
+      authenticate: authorized,
+      env: config,
+      transport: async () => Response.json({
+        support:{...fixture,dashboardEnabled:true}
+      })
+    });
+
+    const response=await handler(request());
+    const result=await response.json();
+
+    assert.equal(
+      result.support.dashboardEnabled===true,
+      config===dashboardEnv
+    );
+  }
+});
+
+test("Dashboard button requires current owner authorization", () => {
+  const View=loadView("app/admin/loyalty/BusinessSupportView.jsx");
+
+  function render(expiresAt,enabled=true) {
+    return renderToStaticMarkup(React.createElement(View,{
+      lang:"en",
+      business:{name:"Demo Spa"},
+      loading:false,
+      error:false,
+      data:{
+        ...fixture,
+        editingEnabled:true,
+        dashboardEnabled:enabled,
+        authorizationExpiresAt:expiresAt
+      }
+    }));
+  }
+
+  assert.match(render(Date.now()+600000), /Open Business Dashboard/);
+  assert.doesNotMatch(render(null), /Open Business Dashboard/);
+  assert.doesNotMatch(render(Date.now()-1000), /Open Business Dashboard/);
+  assert.doesNotMatch(render(Date.now()+600000,false), /Open Business Dashboard/);
+});
+
+test("Browser handoff uses POST without exposing token in URL", () => {
+  const now=Date.now();
+  const children=[];
+  let submitted=false;
+
+  const form={
+    appendChild(element){children.push(element)},
+    submit(){submitted=true}
+  };
+
+  const doc={
+    createElement(tag){return tag==="form"?form:{}},
+    body:{appendChild(){}}
+  };
+
+  const result={
+    businessId:"demo-A",
+    launchToken:"f".repeat(64),
+    expiresAt:now+60000
+  };
+
+  submitSupportLaunch(result,"demo-A",doc,now);
+
+  assert.equal(submitted,true);
+  assert.equal(form.method,"POST");
+  assert.equal(form.action,"https://loyalty.flowpaydr.com/support/start");
+  assert.equal(form.target,"_self");
+  assert.equal(children[0].type,"hidden");
+  assert.equal(children[0].name,"launchToken");
+  assert.equal(children[0].value,result.launchToken);
+
+  assert.throws(()=>submitSupportLaunch(result,"demo-B",doc,now));
+  assert.throws(()=>submitSupportLaunch(result,"demo-A",doc,now+61000));
+});

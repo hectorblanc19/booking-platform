@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import LoyaltyAdminView, { copy } from "./LoyaltyAdminView";
 import BusinessSupportView from "./BusinessSupportView";
+import { submitSupportLaunch } from "@/lib/loyalty-dashboard-handoff.mjs";
 
 
 
@@ -251,6 +252,44 @@ export default function LoyaltyAdmin() {
     }
   }
 
+  async function openBusinessDashboard() {
+    if (!support?.data?.dashboardEnabled ||
+        !support.data.editingEnabled ||
+        support.data.authorizationExpiresAt <= Date.now() ||
+        support.loading || supportMutation.current) return;
+
+    supportMutation.current = true;
+
+    const business = support.business;
+    const id = ++supportRequest.current;
+
+    setSupport({...support, loading: true, launchError: false});
+
+    try {
+      const result = await adminRequest({
+        action: "support_dashboard_launch",
+        businessId: business.id
+      });
+
+      if (!mounted.current || supportRequest.current !== id) return;
+
+      submitSupportLaunch(result, business.id);
+
+    } catch (err) {
+      if (!mounted.current || supportRequest.current !== id) return;
+
+      if (err.status === 401 || err.status === 403) {
+        reportError(err);
+      } else {
+        setSupport({
+          ...support, loading: false, error: false, launchError: true
+        });
+      }
+    } finally {
+      supportMutation.current = false;
+    }
+  }
+
   function closeSupport() {
     supportRequest.current++;
     setSupport(null);
@@ -274,6 +313,7 @@ export default function LoyaltyAdmin() {
         {...support}
         close={closeSupport}
         refresh={() => manageBusiness(support.business)}
+        openDashboard={openBusinessDashboard}
         claimAccess={code => mutateSupport("support_claim", {code})}
         saveSettings={fields => mutateSupport("support_update", {
           ...fields, expectedRevision: support.data.settingsRevision

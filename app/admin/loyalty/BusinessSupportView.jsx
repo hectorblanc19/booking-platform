@@ -72,6 +72,8 @@ const editorCopy = {
     color: "Card color (#RRGGBB)",
     logo: "New HTTPS logo URL",
     note: "Leave the logo or color blank to keep the existing value.",
+    openDashboard: "Open Business Dashboard",
+    launchError: "Could not open the dashboard. Refresh and try again.",
     save: "Save setup changes",
     confirm: "Save these business setup changes?"
   },
@@ -85,12 +87,14 @@ const editorCopy = {
     color: "Color de tarjeta (#RRGGBB)",
     logo: "Nueva URL HTTPS del logo",
     note: "Deja el logo o color vac\u00edo para conservar el valor actual.",
+    openDashboard: "Abrir panel del negocio",
+    launchError: "No se pudo abrir el panel. Actualiza e intenta nuevamente.",
     save: "Guardar cambios",
     confirm: "\u00bfGuardar estos cambios?"
   }
 };
 
-function SupportEditor({lang,data,loading,claimAccess,saveSettings}) {
+function SupportEditor({lang,data,loading,claimAccess,saveSettings,openDashboard,launchError}) {
   const t = editorCopy[lang];
 
   const [code,setCode] = useState("");
@@ -153,6 +157,19 @@ function SupportEditor({lang,data,loading,claimAccess,saveSettings}) {
             {t.expires}: {new Date(data.authorizationExpiresAt).toLocaleTimeString()}
           </p>
 
+          {data.dashboardEnabled === true && (
+            <div className="space-y-3">
+              <button type="button" onClick={openDashboard} disabled={loading}
+                className="w-full rounded-lg bg-emerald-800 px-5 py-4 font-bold text-white disabled:opacity-50">
+                {t.openDashboard}
+              </button>
+
+              {launchError && (
+                <p role="alert" className="text-sm text-amber-800">{t.launchError}</p>
+              )}
+            </div>
+          )}
+
           <fieldset disabled={loading} className="space-y-4">
             <label className="block">
               <span className="text-sm font-medium">{t.category}</span>
@@ -200,7 +217,7 @@ function Detail({label, children}) {
 }
 
 export default function BusinessSupportView({
-  lang, business, data, loading, error, close, refresh, claimAccess, saveSettings
+  lang, business, data, loading, error, close, refresh, claimAccess, saveSettings, openDashboard, launchError
 }) {
   const t = labels[lang];
   const yesNo = value => value ? t.yes : t.no;
@@ -244,6 +261,8 @@ export default function BusinessSupportView({
                 loading={loading}
                 claimAccess={claimAccess}
                 saveSettings={saveSettings}
+                openDashboard={openDashboard}
+                launchError={launchError}
               />
             )}
             <div className="rounded-xl border bg-white p-5">

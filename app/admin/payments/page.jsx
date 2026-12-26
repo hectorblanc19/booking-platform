@@ -451,6 +451,18 @@ export default function AdminPayments() {
           </button>
         </div>
 
+        <nav aria-label="Payment products" className="mt-6 flex flex-wrap gap-2">
+          <span aria-current="page" className="rounded-xl bg-gray-950 px-5 py-3 text-sm font-bold text-white">
+            Booking
+          </span>
+          <a href="/admin/payments/loyalty" className="rounded-xl border border-gray-200 bg-white px-5 py-3 text-sm font-bold hover:bg-gray-100">
+            Loyalty
+          </a>
+          <a href="/admin" className="rounded-xl px-5 py-3 text-sm font-semibold text-gray-600 hover:bg-gray-100">
+            Back to Admin
+          </a>
+        </nav>
+
         {/* SUMMARY */}
         <div className="grid sm:grid-cols-2 xl:grid-cols-6 gap-4 mt-8">
           <SummaryCard

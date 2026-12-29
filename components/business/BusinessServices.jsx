@@ -1,7 +1,10 @@
 "use client";
 
+import { currencySymbol } from "@/lib/booking-currency.mjs";
+
 export default function BusinessServices({
   lang,
+  currency = "DOP",
   services,
   providers,
 
@@ -103,8 +106,8 @@ export default function BusinessServices({
             className="border p-2 rounded"
             placeholder={
               lang === "es"
-                ? "Precio RD$"
-                : "Price RD$"
+                ? `Precio ${currencySymbol(currency)}`
+                : `Price ${currencySymbol(currency)}`
             }
             value={newServicePrice}
             onChange={(e) =>
@@ -245,8 +248,8 @@ export default function BusinessServices({
                       }
                       placeholder={
                         lang === "es"
-                          ? "Precio RD$"
-                          : "Price RD$"
+                          ? `Precio ${currencySymbol(currency)}`
+                          : `Price ${currencySymbol(currency)}`
                       }
                     />
 
@@ -353,7 +356,7 @@ export default function BusinessServices({
                       <div className="text-right">
                         <p className="font-semibold">
                           {service.price !== null
-                            ? `RD$${Number(
+                            ? `${currencySymbol(currency)}${Number(
                                 service.price
                               ).toLocaleString(
                                 "en-US"

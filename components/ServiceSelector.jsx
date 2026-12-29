@@ -1,16 +1,16 @@
 "use client";
 
+import { currencySymbol } from "@/lib/booking-currency.mjs";
+
 const t = {
   es: {
     title: "Elige tu servicio",
-    currency: "RD$",
     haircut: "Corte de pelo",
     beard: "Recorte de barba",
     combo: "Corte + Barba",
   },
   en: {
     title: "Choose your service",
-    currency: "$",
     haircut: "Haircut",
     beard: "Beard Trim",
     combo: "Haircut + Beard",
@@ -39,7 +39,7 @@ export default function ServiceSelector({ business, onSelect, lang }) {
           >
             <p className="font-medium text-lg">{service.name}</p>
             <p className="text-sm text-gray-500">
-              {tr.currency}
+              {currencySymbol(business?.currency)}
               {service.price}
             </p>
           </button>

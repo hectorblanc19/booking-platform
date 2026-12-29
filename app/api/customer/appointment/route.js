@@ -56,6 +56,7 @@ export async function POST(request) {
       "secret_link",
       "lang",
       "price",
+      "currency",
       "guest_count",
       "pickup_location",
       "is_group_booking",

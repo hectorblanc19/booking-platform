@@ -1,5 +1,7 @@
 "use client";
 
+import { currencySymbol } from "@/lib/booking-currency.mjs";
+
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
@@ -575,7 +577,7 @@ export default function BusinessProfilePreviewPage() {
                             service.price !==
                               undefined && (
                               <div className="font-bold text-lg text-gray-900">
-                                RD${" "}
+                                {currencySymbol(business?.currency)}{" "}
                                 {formatPrice(
                                   service.price
                                 )}

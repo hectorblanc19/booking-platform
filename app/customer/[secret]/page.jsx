@@ -1,4 +1,6 @@
 "use client";
+
+import { currencySymbol } from "@/lib/booking-currency.mjs";
 import { googleCalendarUrl, downloadAppointmentICS } from "../calendar-utils";
 export const dynamic = "force-dynamic";
 
@@ -890,7 +892,7 @@ export default function CustomerSecretPage() {
             null &&
           appointment.price !==
             undefined
-            ? `RD$${Number(
+            ? `${currencySymbol(appointment.currency)}${Number(
                 appointment.price
               ).toLocaleString(
                 "en-US",

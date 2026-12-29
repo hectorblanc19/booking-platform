@@ -1,6 +1,7 @@
 import OpenStatusClient from "../../../components/OpenStatusClient";
 import { createClient } from "@/utils/supabase/server";
 import Image from "next/image";
+import { currencySymbol } from "@/lib/booking-currency.mjs";
 import ReviewsClient from "./ReviewsClient";
 import ShareProfileButton from "./ShareProfileButton";
 import TodayStatusBlock from "../../../components/TodayStatusBlock";
@@ -410,7 +411,7 @@ return (
     {barber.haircut_price && (
       <div className="flex justify-between border-b pb-1">
         <span>{lang === "es" ? "Corte" : "Haircut"}</span>
-        <span className="font-medium">${barber.haircut_price}</span>
+        <span className="font-medium">{currencySymbol(business?.currency)}{barber.haircut_price}</span>
       </div>
     )}
 
@@ -418,7 +419,7 @@ return (
     {barber.beard_price && (
       <div className="flex justify-between border-b pb-1">
         <span>{lang === "es" ? "Barba" : "Beard"}</span>
-        <span className="font-medium">${barber.beard_price}</span>
+        <span className="font-medium">{currencySymbol(business?.currency)}{barber.beard_price}</span>
       </div>
     )}
 
@@ -426,7 +427,7 @@ return (
     {barber.combo_price && (
       <div className="flex justify-between border-b pb-1">
         <span>{lang === "es" ? "Corte + Barba" : "Haircut + Beard"}</span>
-        <span className="font-medium">${barber.combo_price}</span>
+        <span className="font-medium">{currencySymbol(business?.currency)}{barber.combo_price}</span>
       </div>
     )}
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { currencySymbol } from "@/lib/booking-currency.mjs";
+
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 
@@ -46,6 +48,7 @@ const DEFAULT_PROFILE = {
 export default function BusinessProfileCustomizer({
   businessId,
   lang = "es",
+  currency = "DOP",
   showToast,
 }) {
   const [profile, setProfile] = useState(DEFAULT_PROFILE);
@@ -2181,7 +2184,7 @@ async function removeGalleryImage(item) {
                       {service.price !== null &&
                         service.price !== undefined && (
                           <div>
-                            RD${Number(service.price).toLocaleString("es-DO")}
+                            {currencySymbol(currency)}{Number(service.price).toLocaleString("es-DO")}
                           </div>
                         )}
 

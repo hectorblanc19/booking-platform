@@ -605,6 +605,7 @@ setLoadingTimes(false);
         body: JSON.stringify({
 
           business: barber.business_id,
+          currency: barber.businesses?.currency || "DOP",
 
           barber: barberId,
 
@@ -641,6 +642,15 @@ setLoadingTimes(false);
         bookingLockRef.current = false;
 
         setBooking(false);
+
+
+  if (result.code === "CURRENCY_CHANGED") {
+    alert(lang === "es"
+      ? "La moneda del negocio ha cambiado. Revisa los precios nuevamente."
+      : "The business currency has changed. Please review the prices again.");
+    window.location.reload();
+    return;
+  }
 
         if (result?.code === "SLOT_TAKEN") {
 

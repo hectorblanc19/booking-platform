@@ -1,5 +1,7 @@
 "use client";
 
+import { currencySymbol } from "@/lib/booking-currency.mjs";
+
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
@@ -483,6 +485,7 @@ if (business?.is_blocked === true) {
                             {lang === "en"
   ? ({
       "Todos": "All",
+      "Cortes": "Haircuts",
       "Cejas": "Eyebrows",
       "Depilación": "Hair Removal",
       "Maquillaje": "Makeup",
@@ -543,7 +546,7 @@ if (business?.is_blocked === true) {
                                 service.price !==
                                   undefined && (
                                   <div className="font-bold text-lg text-gray-900">
-                                    RD${" "}
+                                    {currencySymbol(business?.currency)}{" "}
                                     {formatPrice(
                                       service.price
                                     )}

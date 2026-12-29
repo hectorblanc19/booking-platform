@@ -88,14 +88,35 @@ export async function POST(req) {
   if (business_id) {
     const { data: bankSettings, error: bankError } = await supabase
       .from("business_payment_settings")
-      .select("bank_transfer_enabled")
+      .select("bank_transfer_enabled, currency")
       .eq("business_id", business_id)
       .maybeSingle();
 
     if (bankError) {
       console.error("Confirmation bank settings lookup:", bankError);
     } else {
-      bankTransferEnabled = bankSettings?.bank_transfer_enabled === true;
+      if (bankSettings?.bank_transfer_enabled === true && secret_link) {
+        try {
+          const token = decodeURIComponent(
+            new URL(secret_link).pathname.split("/").filter(Boolean).pop()
+          );
+
+          const { data: savedAppointment, error: currencyError } =
+            await supabase
+              .from("appointments")
+              .select("currency")
+              .eq("business_id", business_id)
+              .eq("secret_link", token)
+              .maybeSingle();
+
+          bankTransferEnabled =
+            !currencyError &&
+            Boolean(savedAppointment) &&
+            savedAppointment.currency === bankSettings.currency;
+        } catch {
+          bankTransferEnabled = false;
+        }
+      }
     }
   }
   const langCode =

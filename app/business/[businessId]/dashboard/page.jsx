@@ -35,6 +35,59 @@ export default function BusinessDashboard() {
  const [lang, setLang] = useState("es");
 const [activeTab, setActiveTab] = useState("inicio");
 const [business, setBusiness] = useState(null);
+const [currencyDraft, setCurrencyDraft] = useState("DOP");
+const [savingCurrency, setSavingCurrency] = useState(false);
+
+async function saveBusinessCurrency() {
+  if (!business || savingCurrency) return;
+  if (!["DOP", "USD"].includes(currencyDraft)) return;
+  if (currencyDraft === business.currency) return;
+
+  const confirmed = window.confirm(
+    lang === "es"
+      ? "Los precios existentes conservaran sus valores numericos. Revisa tus precios y datos bancarios. Las citas anteriores conservaran su moneda. Continuar?"
+      : "Existing prices keep their numeric values. Review your prices and bank details. Previous appointments keep their currency. Continue?"
+  );
+
+  if (!confirmed) return;
+
+  setSavingCurrency(true);
+
+  try {
+    const { data, error } = await supabase
+      .from("businesses")
+      .update({ currency: currencyDraft })
+      .eq("id", businessId)
+      .eq("currency", business.currency)
+      .select("id, currency")
+      .single();
+
+    if (error || !data) throw error || new Error("Currency not saved");
+
+    setBusiness(previous => ({
+      ...previous,
+      currency: data.currency
+    }));
+
+    setCurrencyDraft(data.currency);
+
+    showToast(
+      lang === "es"
+        ? "Moneda guardada correctamente."
+        : "Currency saved successfully."
+    );
+  } catch (error) {
+    console.error("Currency save error:", error);
+
+    showToast(
+      lang === "es"
+        ? "No se pudo guardar la moneda."
+        : "Could not save currency."
+    );
+  } finally {
+    setSavingCurrency(false);
+  }
+}
 const [barbers, setBarbers] = useState([]);
 const [providers, setProviders] = useState([]);
 const [grantingProviderAccessId, setGrantingProviderAccessId] = useState(null);
@@ -151,6 +204,7 @@ const [uploadingProviderPhotoId, setUploadingProviderPhotoId] = useState(null);
 
 // BANK TRANSFER SETTINGS
 const [bankTransferEnabled, setBankTransferEnabled] = useState(false);
+const [bankCurrency, setBankCurrency] = useState(null);
 const [bankName, setBankName] = useState("");
 const [accountHolder, setAccountHolder] = useState("");
 const [accountType, setAccountType] = useState("");
@@ -480,6 +534,23 @@ async function saveBusinessMapUrl() {
 }
   
 async function saveBankSettings() {
+  if (!["DOP", "USD"].includes(business?.currency)) return;
+
+  const currencyForBank = bankTransferEnabled
+    ? business.currency
+    : bankCurrency || business.currency;
+
+  if (
+    bankTransferEnabled &&
+    bankCurrency &&
+    bankCurrency !== currencyForBank &&
+    !window.confirm(
+      lang === "es"
+        ? "Confirma que esta cuenta bancaria acepta " + currencyForBank + "."
+        : "Confirm that this bank account accepts " + currencyForBank + "."
+    )
+  ) return;
+
   if (
     bankTransferEnabled &&
     (![bankName, accountHolder, accountType, accountNumber, receiptWhatsapp]
@@ -502,6 +573,7 @@ async function saveBankSettings() {
         {
           business_id: businessId,
           bank_transfer_enabled: bankTransferEnabled,
+          currency: currencyForBank,
           bank_name: bankName.trim(),
           account_holder: accountHolder.trim(),
           account_type: accountType,
@@ -513,6 +585,8 @@ async function saveBankSettings() {
       );
 
     if (error) throw error;
+
+    setBankCurrency(currencyForBank);
 
     showToast(
       lang === "es"
@@ -539,6 +613,7 @@ async function loadDashboard() {
       .eq("id", businessId)
       .single();
     setBusiness(biz || null);
+    setCurrencyDraft(biz?.currency || "DOP");
     setBusinessMapUrl(biz?.map_url || "");
     setBusinessTimezone(biz?.timezone || "America/Santo_Domingo");
     // LOAD BANK TRANSFER SETTINGS
@@ -552,6 +627,7 @@ async function loadDashboard() {
       console.error("Bank settings loading error:", paymentSettingsError);
     } else {
       setBankTransferEnabled(paymentSettings?.bank_transfer_enabled ?? false);
+      setBankCurrency(paymentSettings?.currency || null);
       setBankName(paymentSettings?.bank_name || "");
       setAccountHolder(paymentSettings?.account_holder || "");
       setAccountType(paymentSettings?.account_type || "");
@@ -1889,6 +1965,7 @@ async function addTourReservation() {
       .from("appointments")
       .insert({
         business_id: businessId,
+        currency: business?.currency || "DOP",
         barber_id: null,
         provider_id: providerId,
         service_id: selectedService.id,
@@ -2208,6 +2285,7 @@ if (isBarberBusiness) {
     // --------------------------------------------------
     const appointmentData = {
       business_id: businessId,
+      currency: business?.currency || "DOP",
 
       barber_id: isBarberBusiness
         ? newAppointmentBarberId || null
@@ -2704,10 +2782,44 @@ if (!accessGranted) {
     </button>
   </section>
 )}
+{activeTab === "configuracion" && (
+  <section className="mb-8 border rounded-xl p-5 space-y-3">
+    <h3 className="font-semibold">
+      {lang === "es" ? "Moneda del negocio" : "Business currency"}
+    </h3>
+
+    <select
+      value={currencyDraft}
+      onChange={(e) => setCurrencyDraft(e.target.value)}
+      className="border p-2 rounded w-full"
+    >
+      <option value="DOP">DOP - Peso dominicano (RD$)</option>
+      <option value="USD">USD - US Dollar (US$)</option>
+    </select>
+
+    <p className="text-sm text-gray-500">
+      {lang === "es"
+        ? "Una moneda para todos los servicios. Sin conversion automatica."
+        : "One currency for all services. No automatic conversion."}
+    </p>
+
+    <button
+      type="button"
+      onClick={saveBusinessCurrency}
+      disabled={savingCurrency || currencyDraft === business?.currency}
+      className="bg-blue-600 text-white px-4 py-2 rounded disabled:opacity-50"
+    >
+      {savingCurrency
+        ? lang === "es" ? "Guardando..." : "Saving..."
+        : lang === "es" ? "Guardar moneda" : "Save currency"}
+    </button>
+  </section>
+)}
 {/* BUSINESS PROFILE CUSTOMIZATION */}
 {(activeTab === "inicio" || activeTab === "configuracion") && !isBarberBusiness && (
   <div className="mb-12">
     <BusinessProfileCustomizer
+      currency={business?.currency || "DOP"}
       businessId={businessId}
       lang={lang}
       showToast={showToast}
@@ -2928,6 +3040,7 @@ if (!accessGranted) {
   <>
     {(activeTab === "inicio" || activeTab === "citas") && (
 <ManualAppointment
+      currency={business?.currency || "DOP"}
       t={t}
       lang={lang}
       isBarberBusiness={isBarberBusiness}
@@ -3189,6 +3302,7 @@ if (!accessGranted) {
 {/* BUSINESS SERVICES */}
 {(activeTab === "inicio" || activeTab === "servicios") && !isBarberBusiness && (
   <BusinessServices
+      currency={business?.currency || "DOP"}
     lang={lang}
     services={services}
     providers={providers}
@@ -3485,6 +3599,18 @@ if (!accessGranted) {
         ? "Permite que tus clientes paguen directamente a tu cuenta bancaria después de reservar."
         : "Allow customers to pay directly to your bank account after booking."}
     </p>
+
+    <p className="text-sm font-medium">
+      {lang === "es" ? "Moneda del negocio" : "Business currency"}: {business?.currency || "DOP"}
+    </p>
+
+    {bankTransferEnabled && bankCurrency && bankCurrency !== business?.currency && (
+      <p className="text-sm text-amber-800 bg-amber-50 rounded-lg p-3">
+        {lang === "es"
+          ? "Verifica que tu cuenta bancaria acepte la nueva moneda y guarda la configuración."
+          : "Verify that your bank account accepts the new currency and save your settings."}
+      </p>
+    )}
 
     <label className="flex items-center gap-3">
       <input

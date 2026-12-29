@@ -1,8 +1,11 @@
 "use client";
 
+import { currencySymbol } from "@/lib/booking-currency.mjs";
+
 export default function ManualAppointment({
   t,
   lang,
+  currency = "DOP",
   isBarberBusiness,
 
   newAppointmentName,
@@ -85,7 +88,7 @@ export default function ManualAppointment({
                   <option key={service.id} value={service.id}>
                     {service.name} — {service.duration} min
                     {service.price !== null
-                      ? ` — RD$${Number(service.price).toLocaleString("en-US")}`
+                      ? ` — ${currencySymbol(currency)}${Number(service.price).toLocaleString("en-US")}`
                       : ""}
                   </option>
                 ))}

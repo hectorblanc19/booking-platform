@@ -1,5 +1,7 @@
 "use client";
 
+import { currencySymbol } from "@/lib/booking-currency.mjs";
+
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 
@@ -50,6 +52,7 @@ export default function CustomerHistory({
         time,
         status,
         price,
+        currency,
         notes
       `)
       .eq("barber_id", barberId)
@@ -963,7 +966,7 @@ setSelectedCustomer((currentCustomer) => {
                         {appointment.price != null &&
                           appointment.price !== "" && (
                             <span className="text-sm font-medium">
-                              ${appointment.price}
+                              {currencySymbol(appointment.currency)}{appointment.price}
                             </span>
                           )}
 

@@ -63,7 +63,7 @@ export default function BankPaymentPage() {
 
     const amount = new Intl.NumberFormat("es-DO", {
       style: "currency",
-      currency: "DOP",
+      currency: payment.currency === "USD" ? "USD" : "DOP",
     }).format(Number(payment.price || 0));
 
     const groupDetails = payment.is_group && Array.isArray(payment.group_members)
@@ -170,7 +170,7 @@ Here is my bank transfer receipt.`;
                     <span style={{ color: "#e5b84a" }}>
                       {new Intl.NumberFormat("es-DO", {
                         style: "currency",
-                        currency: "DOP"
+                        currency: payment.currency === "USD" ? "USD" : "DOP"
                       }).format(Number(member.price || 0))}
                     </span>
                   </div>
@@ -187,7 +187,7 @@ Here is my bank transfer receipt.`;
             <h2 style={{ color: "#e5b84a", fontSize: 32 }}>
               {new Intl.NumberFormat("es-DO", {
                 style: "currency",
-                currency: "DOP"
+                currency: payment.currency === "USD" ? "USD" : "DOP"
               }).format(Number(payment.price || 0))}
             </h2>
 

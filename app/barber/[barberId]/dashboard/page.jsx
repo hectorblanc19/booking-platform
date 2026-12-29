@@ -1,5 +1,7 @@
 "use client";
 
+import { currencySymbol } from "@/lib/booking-currency.mjs";
+
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
@@ -908,7 +910,7 @@ return (
 {/* ⭐ Services & Prices */}
 <div className="bg-white rounded-2xl shadow-md p-4 mb-6">
   <h3 className="text-lg font-semibold mb-3">
-    {lang === "es" ? "Servicios y Precios" : "Services & Prices"}
+    {lang === "es" ? "Servicios y Precios" : "Services & Prices"} ({currencySymbol(barberData?.businesses?.currency)})
   </h3>
 
   <div className="space-y-4">

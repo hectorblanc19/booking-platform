@@ -1,5 +1,7 @@
 "use client";
 
+import { currencySymbol } from "@/lib/booking-currency.mjs";
+
 import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
@@ -215,7 +217,7 @@ const isTourBusiness =
       return "";
     }
 
-    return `RD$${Number(price).toLocaleString("en-US", {
+    return `${currencySymbol(business?.currency)}${Number(price).toLocaleString("en-US", {
       minimumFractionDigits: 0,
       maximumFractionDigits: 2,
     })}`;
@@ -745,6 +747,7 @@ if (!hasAppointmentConflict && !hasBlockConflict) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             business_id: businessId,
+            currency: business?.currency || "DOP",
             provider_id: provider.id,
             date: appointmentDate,
             time: appointmentTime,
@@ -760,6 +763,14 @@ if (!hasAppointmentConflict && !hasBlockConflict) {
         const result = await response.json();
 
         if (!response.ok || !result.success) {
+  if (result.code === "CURRENCY_CHANGED") {
+    alert(lang === "es"
+      ? "La moneda del negocio ha cambiado. Revisa los precios nuevamente."
+      : "The business currency has changed. Please review the prices again.");
+    window.location.reload();
+    return;
+  }
+
           if (
             result.code === "SLOT_TAKEN" ||
             result.code === "PROVIDER_BLOCKED"
@@ -815,7 +826,7 @@ if (!hasAppointmentConflict && !hasBlockConflict) {
 const { data: currentBusiness, error: businessStatusError } =
   await supabase
     .from("businesses")
-    .select("is_blocked")
+    .select("is_blocked, currency")
     .eq("id", businessId)
     .single();
 
@@ -825,6 +836,14 @@ if (businessStatusError || !currentBusiness) {
       ? "No se pudo verificar el estado del negocio. Inténtalo nuevamente."
       : "Could not verify the business status. Please try again."
   );
+  return;
+}
+
+if (currentBusiness.currency !== business?.currency) {
+  alert(lang === "es"
+    ? "La moneda del negocio ha cambiado. Revisa los precios nuevamente."
+    : "The business currency has changed. Please review the prices again.");
+  window.location.reload();
   return;
 }
 
@@ -1172,6 +1191,7 @@ try {
       .from("appointments")
       .insert({
         business_id: businessId,
+        currency: business?.currency || "DOP",
         barber_id: null,
         provider_id: provider.id,
         service_id: selectedService.id,
@@ -1244,6 +1264,7 @@ try {
       },
       body: JSON.stringify({
         business_id: businessId,
+        currency: business?.currency || "DOP",
         provider_id: provider.id,
         service_id: selectedService.id,
         service_ids: [
@@ -1275,6 +1296,14 @@ try {
     const result = await response.json();
 
     if (!response.ok || !result.success) {
+  if (result.code === "CURRENCY_CHANGED") {
+    alert(lang === "es"
+      ? "La moneda del negocio ha cambiado. Revisa los precios nuevamente."
+      : "The business currency has changed. Please review the prices again.");
+    window.location.reload();
+    return;
+  }
+
       console.error("Booking API error:", result);
 
       if (
@@ -1959,6 +1988,7 @@ if (business?.is_blocked === true) {
                           {lang === "en"
   ? ({
       "Todos": "All",
+      "Cortes": "Haircuts",
       "Cejas": "Eyebrows",
       "Depilación": "Hair Removal",
       "Maquillaje": "Makeup",
@@ -2304,7 +2334,7 @@ if (business?.is_blocked === true) {
                     {lang === "es" ? "Duración total" : "Total duration"}:{" "}
                     {getGroupCombinedService().duration} min
                     {" · "}
-                    RD${getGroupCombinedService().price}
+                    {currencySymbol(business?.currency)}{getGroupCombinedService().price}
                   </p>
                 </div>
               )}

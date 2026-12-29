@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { currencySymbol } from "@/lib/booking-currency.mjs";
 import { Resend } from "resend";
 import { createHash } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
@@ -175,7 +176,7 @@ async function sendGroupNotifications({
     ${detail(spanish ? "Duraci\u00f3n total" : "Total duration",
       `${totalDuration} min`)}
     ${detail(spanish ? "Precio total" : "Total price",
-      `RD$ ${totalPrice.toFixed(2)}`)}
+      `${currencySymbol(ordered[0].currency)} ${totalPrice.toFixed(2)}`)}
   `;
 
   // Optional bank transfer for the group organizer.
@@ -183,14 +184,16 @@ async function sendGroupNotifications({
 
   const { data: bankSettings, error: bankError } = await supabase
     .from("business_payment_settings")
-    .select("bank_transfer_enabled")
+    .select("bank_transfer_enabled, currency")
     .eq("business_id", business.id)
     .maybeSingle();
 
   if (bankError) {
     console.error("Group bank settings lookup:", bankError);
   } else {
-    bankTransferEnabled = bankSettings?.bank_transfer_enabled === true;
+    bankTransferEnabled =
+      bankSettings?.bank_transfer_enabled === true &&
+      ordered.every(member => member.currency === bankSettings.currency);
   }
 
   const bankPaymentHtml =
@@ -300,6 +303,7 @@ export async function POST(req) {
       customer_phone,
       customer_email,
       booking_request_id,
+      currency: requestedCurrency,
       lang,
     } = body;
 
@@ -341,7 +345,7 @@ export async function POST(req) {
     const { data: existingGroup, error: groupLookupError } =
       await supabase
         .from("appointments")
-        .select("id, group_id, booking_request_id, business_id, provider_id, date, time, duration, customer_name, customer_email, customer_phone, selected_services, service, price, secret_link, status")
+        .select("id, group_id, booking_request_id, business_id, provider_id, date, time, duration, customer_name, customer_email, customer_phone, selected_services, service, price, currency, secret_link, status")
         .eq("group_id", booking_request_id);
 
     if (groupLookupError) {
@@ -397,6 +401,7 @@ export async function POST(req) {
           customer_name: row.customer_name,
           service: row.service,
           price: row.price,
+          currency: row.currency,
         })),
         already_booked: true,
       });
@@ -405,7 +410,7 @@ export async function POST(req) {
     // Verify business.
     const { data: business, error: businessError } = await supabase
       .from("businesses")
-      .select("id, name, is_blocked, timezone, address, phone, map_url")
+      .select("id, name, is_blocked, timezone, address, phone, map_url, currency")
       .eq("id", business_id)
       .maybeSingle();
 
@@ -423,6 +428,22 @@ export async function POST(req) {
         code: "BUSINESS_BLOCKED",
         error: "This business is temporarily unavailable",
       }, 403);
+    }
+
+    if (requestedCurrency != null && !["DOP", "USD"].includes(requestedCurrency)) {
+      return json({
+        success: false,
+        code: "INVALID_CURRENCY",
+        error: "Unsupported currency"
+      }, 400);
+    }
+
+    if (requestedCurrency && requestedCurrency !== business.currency) {
+      return json({
+      success: false,
+      code: "CURRENCY_CHANGED",
+      error: "The business currency has changed."
+    }, 409);
     }
 
     // Verify professional belongs to this business.
@@ -760,6 +781,7 @@ export async function POST(req) {
         time: startTime,
         duration: member.duration,
         price: member.price,
+        currency: business.currency,
         customer_name: member.name,
         group_organizer_name: customer_name,
         customer_phone,
@@ -776,9 +798,16 @@ export async function POST(req) {
       await supabase
         .from("appointments")
         .insert(appointmentRows)
-        .select("id, group_id, secret_link, date, time, duration, customer_name, service, price");
+        .select("id, group_id, secret_link, date, time, duration, customer_name, service, price, currency");
 
     if (saveError) {
+      if (saveError.message?.includes("Appointment currency mismatch")) {
+        return json({
+      success: false,
+      code: "CURRENCY_CHANGED",
+      error: "The business currency has changed."
+    }, 409);
+      }
       console.error("Group booking insert error:", saveError);
 
       if (saveError.code === "23P01" || saveError.code === "23505") {

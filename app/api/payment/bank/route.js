@@ -41,7 +41,7 @@ export async function POST(request) {
 
     const { data: appointment, error: appointmentError } = await admin
       .from("appointments")
-      .select("business_id, group_id, customer_name, date, lang, service, price, status")
+      .select("business_id, group_id, customer_name, date, lang, service, price, currency, status")
       .eq("secret_link", token)
       .maybeSingle();
 
@@ -66,7 +66,7 @@ export async function POST(request) {
     if (appointment.group_id) {
       const { data: members, error: groupError } = await admin
         .from("appointments")
-        .select("customer_name, service, price, status")
+        .select("customer_name, service, price, currency, status")
         .eq("group_id", appointment.group_id)
         .eq("business_id", appointment.business_id);
 
@@ -87,6 +87,13 @@ export async function POST(request) {
       }
     }
 
+    if (groupMembers?.some(member => member.currency !== appointment.currency)) {
+      return json({
+        success: false,
+        error: "Group appointments have different currencies."
+      }, 409);
+    }
+
     const paymentPrice = groupMembers
       ? groupMembers.reduce((sum, member) => sum + Number(member.price || 0), 0)
       : appointment.price;
@@ -98,7 +105,7 @@ export async function POST(request) {
     const { data: settings, error: settingsError } = await admin
       .from("business_payment_settings")
       .select(
-        "bank_transfer_enabled, bank_name, account_holder, account_type, account_number, receipt_whatsapp"
+        "bank_transfer_enabled, bank_name, account_holder, account_type, account_number, receipt_whatsapp, currency"
       )
       .eq("business_id", appointment.business_id)
       .maybeSingle();
@@ -112,6 +119,15 @@ export async function POST(request) {
       return json({ success: false, error: "Bank transfer is unavailable." }, 404);
     }
 
+    if (settings.currency !== appointment.currency) {
+      return json({
+        success: false,
+        error: appointment.lang === "es"
+          ? "Transferencia no disponible para esta moneda. Contacta al negocio."
+          : "Bank transfer unavailable for this currency. Contact the business."
+      }, 409);
+    }
+
     return json({
       success: true,
       payment: {
@@ -120,6 +136,7 @@ export async function POST(request) {
         lang: appointment.lang,
         service: paymentService,
         price: paymentPrice,
+        currency: appointment.currency,
         is_group: Boolean(groupMembers),
         group_members: groupMembers
           ? groupMembers.map(({ customer_name, service, price }) => ({

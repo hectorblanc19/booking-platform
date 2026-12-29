@@ -57,8 +57,17 @@ export async function POST(req) {
       notes,
       lang,
       price,
+      currency: requestedCurrency,
       booking_request_id,
     } = body;
+
+    if (requestedCurrency != null && !["DOP", "USD"].includes(requestedCurrency)) {
+      return json({
+        success: false,
+        code: "INVALID_CURRENCY",
+        error: "Unsupported currency"
+      }, 400);
+    }
 
     const resolvedBusinessId =
       business_id || business || null;
@@ -225,6 +234,7 @@ export async function POST(req) {
       Number(duration) > 0 ? Number(duration) : 60;
 
     let finalPrice = price ?? 0;
+    let currencyForInsert = requestedCurrency ?? undefined;
 
     let providerInfo = null;
     let selectedServices = null;
@@ -240,7 +250,7 @@ if (isProviderBooking) {
     error: businessError,
   } = await supabase
     .from("businesses")
-    .select("id, name, is_blocked, timezone")
+    .select("id, name, is_blocked, timezone, currency")
     .eq("id", resolvedBusinessId)
     .maybeSingle();
 
@@ -271,6 +281,15 @@ if (isProviderBooking) {
       403
     );
   }
+
+  if (currencyForInsert && currencyForInsert !== businessInfo.currency) {
+    return json({
+      success: false,
+      code: "CURRENCY_CHANGED",
+      error: "The business currency has changed."
+    }, 409);
+  }
+  currencyForInsert = businessInfo.currency;
 
   // Verify provider belongs to this business
   const {
@@ -722,6 +741,7 @@ if (isProviderBooking) {
 
           lang: lang || "es",
           price: finalPrice,
+          currency: currencyForInsert,
 
           booking_request_id,
         }
@@ -745,6 +765,7 @@ if (isProviderBooking) {
 
           lang: lang || "es",
           price: finalPrice,
+          currency: currencyForInsert,
 
           booking_request_id,
         };
@@ -763,6 +784,13 @@ if (isProviderBooking) {
     // =========================================================
 
     if (insertError) {
+      if (insertError.message?.includes("Appointment currency mismatch")) {
+        return json({
+      success: false,
+      code: "CURRENCY_CHANGED",
+      error: "The business currency has changed."
+    }, 409);
+      }
       // Database safeguard: reject bookings during blocked hours.
       if (
         insertError.code === "23514" &&

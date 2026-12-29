@@ -19,6 +19,7 @@ export default function BusinessRegisterPage() {
     openTime: "08:00",
     closeTime: "18:00",
     timezone: "America/Santo_Domingo",
+    currency: "DOP",
   });
 
   useEffect(() => {
@@ -359,6 +360,7 @@ const {
     open_time: form.openTime || null,
     close_time: form.closeTime || null,
     timezone: form.timezone,
+    currency: form.currency,
     owner_id: userId,
 
     // Billing / free trial
@@ -780,6 +782,22 @@ try {
                 style={inputStyle}
               />
             </div>
+          </div>
+
+          <div style={{ marginBottom: "22px" }}>
+            <label>
+              {lang === "es" ? "Moneda del negocio" : "Business currency"}
+            </label>
+            <select
+              name="currency"
+              value={form.currency}
+              onChange={handleChange}
+              required
+              style={inputStyle}
+            >
+              <option value="DOP">DOP - Peso dominicano (RD$)</option>
+              <option value="USD">USD - US Dollar (US$)</option>
+            </select>
           </div>
 
           <div style={{ marginBottom: "22px" }}>

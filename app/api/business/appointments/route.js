@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { loadBusinessAppointments } from "@/lib/business-appointments-pagination.mjs";
 
 export async function GET(req) {
   try {
@@ -113,12 +114,7 @@ export async function GET(req) {
     }
 
     const { data: appointments, error: appointmentsError } =
-      await admin
-        .from("appointments")
-        .select("*")
-        .eq("business_id", businessId)
-        .order("date", { ascending: true })
-        .order("time", { ascending: true });
+      await loadBusinessAppointments(admin, businessId);
 
     if (appointmentsError) {
       console.error("Appointment lookup failed:", appointmentsError);

@@ -1,4 +1,6 @@
 "use client";
+import { loadCatalogPages } from "@/lib/catalog-pagination.mjs";
+
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
@@ -17,10 +19,10 @@ export default function BarberSelector({ onSelect, lang }) {
   }, []);
 
   async function loadBarbers() {
-    const { data } = await supabase
+    const { data } = await loadCatalogPages(() => supabase
       .from("barbers")
       .select("*")
-      .eq("active", true);
+      .eq("active", true), []);
 
     setBarbers(data || []);
   }

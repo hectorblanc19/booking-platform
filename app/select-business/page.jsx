@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
 
 export default function WelcomePage() {
   const [lang, setLang] = useState("es");
@@ -11,6 +12,8 @@ export default function WelcomePage() {
   const [publishedProfileBusinessIds, setPublishedProfileBusinessIds] =
     useState(new Set());
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadVersion, setReloadVersion] = useState(0);
 
   // NEW: SEARCH + CATEGORY FILTER
   const [searchTerm, setSearchTerm] = useState("");
@@ -106,6 +109,7 @@ export default function WelcomePage() {
   useEffect(() => {
     async function loadData() {
       setLoading(true);
+      setLoadError(false);
 
       try {
         /*
@@ -124,25 +128,28 @@ export default function WelcomePage() {
           ratingResult,
           publishedProfileResult,
         ] = await Promise.all([
-          supabase
-            .from("businesses")
-            .select("id, name, address, map_url, category, booking_system")
-            .limit(20),
+          loadAppointmentPages(() =>
+            supabase.from("businesses")
+              .select("id, name, address, map_url, category, booking_system")
+          ),
 
-          supabase
-            .from("barbers")
-            .select("id, name, phone, working_days")
-            .is("business_id", null)
-            .eq("active", true),
+          loadAppointmentPages(() =>
+            supabase.from("barbers")
+              .select("id, name, phone, working_days")
+              .is("business_id", null)
+              .eq("active", true)
+          ),
 
-          supabase
-            .from("ratings")
-            .select("barber_id, business_id, rating"),
+          loadAppointmentPages(() =>
+            supabase.from("ratings")
+              .select("id, barber_id, business_id, rating")
+          ),
 
-          supabase
-            .from("business_profile_settings")
-            .select("business_id")
-            .eq("published", true),
+          loadAppointmentPages(() =>
+            supabase.from("business_profile_settings")
+              .select("id, business_id")
+              .eq("published", true)
+          )
         ]);
 
         /*
@@ -175,6 +182,15 @@ export default function WelcomePage() {
             "Error loading published business profiles:",
             publishedProfileResult.error
           );
+        }
+
+        if (
+          businessResult.error ||
+          barberResult.error ||
+          ratingResult.error ||
+          publishedProfileResult.error
+        ) {
+          throw new Error("Incomplete directory results");
         }
 
         const businessData = businessResult.data || [];
@@ -278,6 +294,7 @@ export default function WelcomePage() {
           error
         );
 
+        setLoadError(true);
         setBusinesses([]);
         setIndependentBarbers([]);
         setPublishedProfileBusinessIds(new Set());
@@ -287,7 +304,7 @@ export default function WelcomePage() {
     }
 
     loadData();
-  }, []);
+  }, [reloadVersion]);
 
   /*
    * ---------------------------------------------------
@@ -784,7 +801,19 @@ export default function WelcomePage() {
               {tr.loading}
             </div>
 
-          ) : !hasAnyResults ? (
+          ) : loadError ? (
+    <div role="alert" className="text-center py-12">
+      <p>{lang === "es"
+        ? "No se pudo cargar el directorio."
+        : "Could not load the business directory."}</p>
+      <button
+        className="underline mt-4"
+        onClick={() => setReloadVersion(value => value + 1)}
+      >
+        {lang === "es" ? "Reintentar" : "Retry"}
+      </button>
+    </div>
+  ) : !hasAnyResults ? (
 
             /*
              * NO SEARCH / FILTER RESULTS

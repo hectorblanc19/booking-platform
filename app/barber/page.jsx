@@ -1,4 +1,6 @@
 "use client";
+import { loadCatalogPages } from "@/lib/catalog-pagination.mjs";
+
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -13,10 +15,10 @@ export default function BarberSelectorPage() {
   }, []);
 
   async function loadBarbers() {
-    const { data } = await supabase
+    const { data } = await loadCatalogPages(() => supabase
       .from("barbers")
       .select("*")
-      .eq("active", true);
+      .eq("active", true), []);
 
     setBarbers(data || []);
   }

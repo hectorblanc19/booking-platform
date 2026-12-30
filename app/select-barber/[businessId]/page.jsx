@@ -1,4 +1,6 @@
 "use client";
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
+
 
 import { useParams } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
@@ -13,6 +15,7 @@ export default function SelectBarber() {
   console.log("🔥 businessId from useParams:", businessId);
 
   const [barbers, setBarbers] = useState([]);
+  const [loadError, setLoadError] = useState(false);
   const [lang, setLang] = useState("es");
 
   const t = {
@@ -38,12 +41,20 @@ export default function SelectBarber() {
   }, []);
 
   async function loadData() {
+    setLoadError(false);
     console.log("🔥 loadData() STARTED");
 
-    const { data: barberList, error: barberError } = await supabase
-      .from("barbers")
-      .select("*")
-      .eq("business_id", businessId);
+    const { data: barberList, error: barberError } = await loadAppointmentPages(() =>
+      supabase.from("barbers")
+        .select("*")
+        .eq("business_id", businessId)
+    );
+
+    if (barberError) {
+      setLoadError(true);
+      setBarbers([]);
+      return;
+    }
 
     console.log("🔥 Barbers query error:", barberError);
     console.log("🔥 Barbers loaded:", barberList);
@@ -54,10 +65,26 @@ export default function SelectBarber() {
       return;
     }
 
-    const { data: ratingList, error: ratingError } = await supabase
-      .from("ratings")
-      .select("barber_id, rating")
-      .in("barber_id", barberList.map((b) => b.id));
+    const ratingList = [];
+    const barberIds = barberList.map(b => b.id);
+
+    for (let offset = 0; offset < barberIds.length; offset += 100) {
+      const { data, error: ratingError } = await loadAppointmentPages(() =>
+        supabase.from("ratings")
+          .select("id, barber_id, rating")
+          .in("barber_id", barberIds.slice(offset, offset + 100))
+      );
+
+      if (ratingError) {
+        setLoadError(true);
+        setBarbers([]);
+        return;
+      }
+
+      ratingList.push(...data);
+    }
+
+    const ratingError = null;
 
     console.log("🔥 Ratings query error:", ratingError);
     console.log("🔥 Ratings loaded:", ratingList);
@@ -113,7 +140,17 @@ export default function SelectBarber() {
 
       <h1 className="text-3xl font-bold mb-4">{t[lang].title}</h1>
 
-      {barbers.length === 0 && <p>{t[lang].noBarbers}</p>}
+      {loadError && (
+    <div role="alert">
+      <p>{lang === "es"
+        ? "No se pudieron cargar los profesionales."
+        : "Could not load professionals."}</p>
+      <button onClick={loadData} className="underline">
+        {lang === "es" ? "Reintentar" : "Retry"}
+      </button>
+    </div>
+  )}
+  {!loadError && barbers.length === 0 && <p>{t[lang].noBarbers}</p>}
 
       <div className="grid gap-4 mt-6">
         {barbers.map((b) => (

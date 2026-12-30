@@ -1,4 +1,6 @@
 "use client";
+import { loadCatalogPages } from "@/lib/catalog-pagination.mjs";
+
 
 import { currencySymbol } from "@/lib/booking-currency.mjs";
 
@@ -344,7 +346,7 @@ setProfile({
     setLoadingServiceTranslations(true);
 
     try {
-      const { data, error } = await supabase
+      const { data, error } = await loadCatalogPages(() => supabase
         .from("business_services")
         .select(
           `
@@ -360,8 +362,7 @@ setProfile({
           `
         )
         .eq("business_id", businessId)
-        .eq("is_active", true)
-        .order("name", { ascending: true });
+        .eq("is_active", true), [{"field":"name","descending":false}]);
 
       if (error) {
         console.error("Service translations load error:", error);
@@ -708,12 +709,10 @@ async function loadGallery() {
   setLoadingGallery(true);
 
   try {
-    const { data, error } = await supabase
+    const { data, error } = await loadCatalogPages(() => supabase
       .from("business_gallery")
       .select("id, image_url, sort_order, created_at")
-      .eq("business_id", businessId)
-      .order("sort_order", { ascending: true })
-      .order("created_at", { ascending: true });
+      .eq("business_id", businessId), [{"field":"sort_order","descending":false},{"field":"created_at","descending":false}]);
 
     if (error) {
       console.error("Gallery load error:", error);

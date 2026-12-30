@@ -1,10 +1,20 @@
 "use client";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
 export default function AdminPanel() {
   const [businesses, setBusinesses] = useState([]);
   const [barbers, setBarbers] = useState([]);
   const [appointments, setAppointments] = useState([]);
+  const [appointmentTotal, setAppointmentTotal] = useState(null);
+  const [filteredTotal, setFilteredTotal] = useState(0);
+  const [appointmentPage, setAppointmentPage] = useState(0);
+  const [appointmentLoading, setAppointmentLoading] = useState(true);
+  const [appointmentError, setAppointmentError] = useState(false);
+  const [adminLoadError, setAdminLoadError] = useState(false);
+  const [appointmentsEnabled, setAppointmentsEnabled] = useState(false);
+  const [appointmentVersion, setAppointmentVersion] = useState(0);
+  const pageSize = 50;
   const [loading, setLoading] = useState(true);
   // Form states
   const [newBusiness, setNewBusiness] = useState("");
@@ -27,7 +37,8 @@ const [editingBusiness, setEditingBusiness] = useState(null);
   const [businessSearch, setBusinessSearch] = useState("");
   const [barberSearch, setBarberSearch] = useState("");
   const [appointmentBusinessFilter, setAppointmentBusinessFilter] = useState("");
-  const [appointmentBarberFilter, setAppointmentBarberFilter] = useState("");
+  const [appointmentProfessionalFilter, setAppointmentProfessionalFilter] = useState("");
+  const [appointmentProfessionals, setAppointmentProfessionals] = useState([]);
   // Notifications
   const [message, setMessage] = useState(null);
   useEffect(() => {
@@ -81,33 +92,131 @@ const [editingBusiness, setEditingBusiness] = useState(null);
 // ⭐ LOAD ALL — FIXED VERSION
 async function loadAll() {
   setLoading(true);
-  const { data: biz } = await supabase.from("businesses").select("*");
-  const { data: bar } = await supabase
-    .from("barbers")
-    .select(`
-      id,
-      name,
-      email,
-      phone,
-      address,
-      business_id,
-      working_days,
-      payment_status,
-      businesses:business_id(name)
-    `);
-  const { data: appt } = await supabase
-    .from("appointments")
-    .select(`
-      *,
-      barbers:barber_id(name),
-      businesses:business_id(name)
-    `)
-    .order("date", { ascending: false });
-  setBusinesses(biz || []);
-  setBarbers(bar || []);
-  setAppointments(appt || []);
-  setLoading(false);
+  setAdminLoadError(false);
+
+  try {
+    const [biz, bar, professionalOptions, total] = await Promise.all([
+      loadAppointmentPages(() =>
+        supabase.from("businesses").select("*")
+      ),
+      loadAppointmentPages(() =>
+        supabase.from("barbers").select(`
+          id,
+          name,
+          email,
+          phone,
+          address,
+          business_id,
+          working_days,
+          payment_status,
+          businesses:business_id(name)
+        `)
+      ),
+      loadAppointmentPages(() =>
+        supabase.rpc("admin_booking_professional_options")
+      ),
+      supabase.rpc("admin_booking_professional_page", {
+          p_count_only: true
+        }).then(({ data, error }) => ({
+          count: data?.count,
+          error
+        }))
+    ]);
+
+    if (biz.error || bar.error || professionalOptions.error || total.error) {
+      throw biz.error || bar.error || professionalOptions.error || total.error;
+    }
+
+    if (!Number.isSafeInteger(total.count)) {
+      throw new Error("Appointment count unavailable");
+    }
+
+    setBusinesses(biz.data);
+    setBarbers(bar.data);
+
+    if (!Array.isArray(professionalOptions.data)) {
+      throw new Error("Professional directory unavailable");
+    }
+
+    setAppointmentProfessionals(
+      [...professionalOptions.data].sort((a, b) =>
+        String(a.name || "").localeCompare(String(b.name || "")) ||
+        a.id.localeCompare(b.id)
+      )
+    );
+    setAppointmentTotal(total.count);
+    setAppointmentsEnabled(true);
+    setAppointmentVersion(value => value + 1);
+  } catch (error) {
+    console.error("Admin dashboard lookup failed:", error);
+    setAdminLoadError(true);
+    setAppointmentsEnabled(false);
+  } finally {
+    setLoading(false);
+  }
 }
+
+useEffect(() => {
+  if (!appointmentsEnabled) return;
+
+  let active = true;
+
+  async function loadAppointmentPage() {
+    setAppointmentLoading(true);
+    setAppointmentError(false);
+
+    try {
+      const { data: result, error } = await supabase
+        .rpc("admin_booking_professional_page", {
+          p_business_id: appointmentBusinessFilter || null,
+          p_professional_key: appointmentProfessionalFilter || null,
+          p_page: appointmentPage,
+          p_count_only: false
+        });
+
+      const data = result?.appointments;
+      const count = result?.count;
+
+      if (!active) return;
+
+      if (error || !Array.isArray(data) ||
+          !Number.isSafeInteger(count)) {
+        throw error || new Error("Invalid appointment response");
+      }
+
+      const finalPage = Math.max(0, Math.ceil(count / pageSize) - 1);
+
+      if (appointmentPage > finalPage) {
+        setAppointmentPage(finalPage);
+        return;
+      }
+
+      setAppointments(data);
+      setFilteredTotal(count);
+    } catch (error) {
+      if (!active) return;
+
+      console.error("Admin appointment page failed:", error);
+      setAppointments([]);
+      setAppointmentError(true);
+    } finally {
+      if (active) setAppointmentLoading(false);
+    }
+  }
+
+  loadAppointmentPage();
+
+  return () => {
+    active = false;
+  };
+}, [
+  appointmentsEnabled,
+  appointmentVersion,
+  appointmentPage,
+  appointmentBusinessFilter,
+  appointmentProfessionalFilter
+]);
+
   function showMessage(type, text) {
     setMessage({ type, text });
     setTimeout(() => setMessage(null), 3000);
@@ -280,6 +389,13 @@ async function saveBusinessEdit() {
   loadAll();
 }
 if (loading) return <p className="p-6">Loading admin panel...</p>;
+
+if (adminLoadError) return (
+  <div className="p-6" role="alert">
+    <p>Could not load administration data.</p>
+    <button onClick={loadAll} className="underline">Retry</button>
+  </div>
+);
   // Filtered lists
   const filteredBusinesses = businesses.filter((b) =>
     b.name.toLowerCase().includes(businessSearch.toLowerCase())
@@ -287,13 +403,8 @@ if (loading) return <p className="p-6">Loading admin panel...</p>;
   const filteredBarbers = barbers.filter((b) =>
     b.name.toLowerCase().includes(barberSearch.toLowerCase())
   );
-  const filteredAppointments = appointments.filter((a) => {
-    const byBusiness =
-      !appointmentBusinessFilter || a.businesses?.name === appointmentBusinessFilter;
-    const byBarber =
-      !appointmentBarberFilter || a.barbers?.name === appointmentBarberFilter;
-    return byBusiness && byBarber;
-  });
+  const filteredAppointments = appointments;
+
   return (
     <div className="max-w-6xl mx-auto p-6 space-y-8 bg-gray-50 min-h-screen">
       {/* Header */}
@@ -343,7 +454,7 @@ if (loading) return <p className="p-6">Loading admin panel...</p>;
         </div>
         <div className="p-4 bg-white shadow-sm rounded-xl border border-gray-100">
           <p className="text-xs text-gray-500">Appointments</p>
-          <p className="text-2xl font-semibold mt-1">{appointments.length}</p>
+          <p className="text-2xl font-semibold mt-1">{appointmentTotal ?? "-"}</p>
         </div>
       </section>
       {/* Businesses */}
@@ -649,31 +760,57 @@ if (loading) return <p className="p-6">Loading admin panel...</p>;
       <select
         className="border border-gray-300 rounded-lg px-3 py-1 text-sm bg-white"
         value={appointmentBusinessFilter}
-        onChange={(e) => setAppointmentBusinessFilter(e.target.value)}
+        onChange={(e) => {
+    setAppointmentPage(0);
+    setAppointmentBusinessFilter(e.target.value);
+  }}
       >
         <option value="">All businesses</option>
         {businesses.map((b) => (
-          <option key={b.id} value={b.name}>
+          <option key={b.id} value={b.id}>
             {b.name}
           </option>
         ))}
       </select>
       <select
         className="border border-gray-300 rounded-lg px-3 py-1 text-sm bg-white"
-        value={appointmentBarberFilter}
-        onChange={(e) => setAppointmentBarberFilter(e.target.value)}
+        value={appointmentProfessionalFilter}
+        onChange={(e) => {
+    setAppointmentPage(0);
+    setAppointmentProfessionalFilter(e.target.value);
+  }}
       >
-        <option value="">All barbers</option>
-        {barbers.map((b) => (
-          <option key={b.id} value={b.name}>
-            {b.name}
+        <option value="">All professionals</option>
+        <option value="unassigned">Unassigned</option>
+        {appointmentProfessionals.map((professional) => (
+          <option key={professional.id} value={professional.id}>
+            {professional.name || "Unnamed professional"}
+            {" - "}
+            {professional.business_name || "Independent"}
+            {professional.id.startsWith("barber:") ? " (Legacy barber)" : ""}
           </option>
         ))}
       </select>
     </div>
   </div>
   <div className="bg-white border border-gray-100 rounded-xl shadow-sm p-4 space-y-2">
-    {filteredAppointments.map((a) => (
+    {
+    appointmentLoading ? (
+      <p role="status">Loading appointments...</p>
+    ) : appointmentError ? (
+      <div role="alert">
+        <p>Could not load appointments.</p>
+        <button
+          className="underline"
+          onClick={() => setAppointmentVersion(value => value + 1)}
+        >
+          Retry
+        </button>
+      </div>
+    ) : null
+  }
+  {!appointmentLoading && !appointmentError &&
+    filteredAppointments.map((a) => (
       <div
         key={a.id}
         className="border-b last:border-none py-3 text-sm"
@@ -685,15 +822,40 @@ if (loading) return <p className="p-6">Loading admin panel...</p>;
           {a.customer_name} — {a.service}
         </p>
         <p className="text-xs text-gray-600">
-          Barber: {a.barbers?.name} | Business: {a.businesses?.name}
+          Professional: {a.professional_name} | Business: {a.businesses?.name}
         </p>
       </div>
     ))}
-    {filteredAppointments.length === 0 && (
+    {!appointmentLoading && !appointmentError && filteredAppointments.length === 0 && (
       <p className="text-xs text-gray-500">No appointments found.</p>
     )}
   </div>
 </section>
+{!appointmentLoading && !appointmentError && (
+    <div className="flex items-center justify-between gap-4">
+      <button
+        disabled={appointmentPage === 0}
+        onClick={() => setAppointmentPage(value => value - 1)}
+        className="border rounded px-3 py-2 disabled:opacity-40"
+      >
+        Previous
+      </button>
+
+      <span>
+        {filteredTotal} appointments — Page {appointmentPage + 1} of {
+          Math.max(1, Math.ceil(filteredTotal / pageSize))
+        }
+      </span>
+
+      <button
+        disabled={(appointmentPage + 1) * pageSize >= filteredTotal}
+        onClick={() => setAppointmentPage(value => value + 1)}
+        className="border rounded px-3 py-2 disabled:opacity-40"
+      >
+        Next
+      </button>
+    </div>
+  )}
 {/* ⭐ EDIT BARBER MODAL ⭐ */}
 {editingBarber && (
   <div className="fixed inset-0 bg-black bg-opacity-40 flex items-center justify-center">

@@ -1,3 +1,10 @@
+
+import {
+  isInternalNotificationRequest,
+  isLocalNotificationTest,
+  verifyAppointmentNotificationAccess
+} from "@/lib/notification-access.server";
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
 import { createClient } from "@supabase/supabase-js";
@@ -54,6 +61,17 @@ const SERVICE_TRANSLATIONS = {
 };
 
 export async function POST(req) {
+  if (!isInternalNotificationRequest(req)) {
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401 }
+    );
+  }
+
+  if (isLocalNotificationTest()) {
+    return NextResponse.json({ success: true, skipped: true });
+  }
+
   const body = await req.json();
 
   const {
@@ -519,9 +537,9 @@ export async function POST(req) {
     const {
       data: tokens,
       error: tokenError,
-    } = await supabase
+    } = await loadAppointmentPages(() => supabase
       .from("push_tokens")
-      .select("subscription")
+      .select("id, subscription")
       .eq(
         "user_id",
         secret_link
@@ -529,14 +547,9 @@ export async function POST(req) {
       .eq(
         "role",
         "customer"
-      );
+      ));
 
-    if (tokenError) {
-      console.error(
-        "Push token lookup error:",
-        tokenError
-      );
-    }
+    if (tokenError) throw tokenError;
 
     if (
       !tokens ||

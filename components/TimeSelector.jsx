@@ -1,7 +1,9 @@
 "use client";
 
+import { getPublicBusySlots } from "@/lib/public-booking-availability";
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabaseClient";
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
 
 const t = {
   es: {
@@ -22,6 +24,8 @@ export default function TimeSelector({ selectedDate, onSelect, barber, lang }) {
   const [loading, setLoading] = useState(true);
   const [timeSlots, setTimeSlots] = useState([]);
   const [takenTimes, setTakenTimes] = useState([]);
+  const [availabilityError, setAvailabilityError] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   const tr = t[lang];
 
@@ -45,15 +49,10 @@ export default function TimeSelector({ selectedDate, onSelect, barber, lang }) {
   const loadTakenTimes = async () => {
     const formattedDate = selectedDate.toISOString().split("T")[0];
 
-    const { data, error } = await supabase
-      .from("appointments")
-      .select("time")
-      .eq("barber_id", barber)   // ⭐ FIXED HERE
-      .eq("date", formattedDate);
+    const { data, error } = await getPublicBusySlots("barber", barber, formattedDate);
 
     if (error) {
-      console.error("Error loading taken times:", error);
-      return;
+      throw error;
     }
 
     // ⭐ Normalize Supabase time to match UI format
@@ -64,26 +63,64 @@ export default function TimeSelector({ selectedDate, onSelect, barber, lang }) {
       })
     );
 
-    setTakenTimes(booked || []);
+    return booked || [];
   };
 
   useEffect(() => {
+    let active = true;
+
     setLoading(true);
+    setAvailabilityError(false);
 
     async function load() {
-      await loadTakenTimes();
-      setTimeSlots(generateSlots());
-      setLoading(false);
+      try {
+        const booked = await loadTakenTimes();
+
+        if (!active) return;
+
+        setTakenTimes(booked);
+        setTimeSlots(generateSlots());
+
+      } catch (error) {
+        if (!active) return;
+
+        console.error("Availability lookup failed:", error);
+        setTimeSlots([]);
+        setAvailabilityError(true);
+
+      } finally {
+        if (active) setLoading(false);
+      }
     }
 
     load();
-  }, [selectedDate, barber]);
+
+    return () => { active = false; };
+  }, [selectedDate, barber, retry]);
 
   if (loading) {
     return (
       <div className="mt-6 p-4 border rounded-xl bg-white shadow-sm">
         <h2 className="text-xl font-semibold mb-2">{tr.loading}</h2>
         <p className="text-gray-500">{tr.wait}</p>
+      </div>
+    );
+  }
+
+  if (availabilityError) {
+    return (
+      <div role="alert" className="mt-6 p-4">
+        <p>
+          {lang === "es"
+            ? "No se pudo verificar la disponibilidad."
+            : "Could not verify availability."}
+        </p>
+        <button
+          className="underline"
+          onClick={() => setRetry(value => value + 1)}
+        >
+          {lang === "es" ? "Reintentar" : "Retry"}
+        </button>
       </div>
     );
   }

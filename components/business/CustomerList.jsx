@@ -1,13 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useBusinessCustomerQuery } from "@/lib/use-business-customer-query";
 
 const PAGE_SIZE = 10;
 
 function customerKey(customer) {
-  return String(
-    customer.phone || customer.email || customer.name || ""
-  ).toLowerCase();
+  return customer.key;
 }
 
 function formatDate(date, time, lang) {
@@ -74,74 +73,62 @@ function appointmentStatus(status, lang) {
   );
 }
 
-export default function CustomerList({ t, lang, customers = [] }) {
+export default function CustomerList({ t, lang, businessId }) {
   const [search, setSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
-  const [selectedKey, setSelectedKey] = useState(null);
+  const [selected, setSelected] = useState(null);
+  const selectedKey = selected?.key || null;
   const [historyPage, setHistoryPage] = useState(1);
 
-  const filtered = customers.filter((customer) => {
-    const query = search.trim().toLowerCase();
-    if (!query) return true;
+  const directory = useBusinessCustomerQuery(
+    businessId,
+    { mode: "customers", search, page: currentPage }
+  );
 
-    const name = String(customer.name || "").toLowerCase();
-    const email = String(customer.email || "").toLowerCase();
-    const phone = String(customer.phone || "").toLowerCase();
+  const historyQuery = useBusinessCustomerQuery(
+    businessId,
+    {
+      mode: "customer-history",
+      customerKey: selectedKey,
+      page: historyPage
+    },
+    Boolean(selectedKey)
+  );
 
-    const queryDigits = query.replace(/\D/g, "");
-    const phoneDigits = phone.replace(/\D/g, "");
+  const visible = directory.data?.customers || [];
+  const directoryTotal = directory.data?.total || 0;
 
-    return (
-      name.includes(query) ||
-      email.includes(query) ||
-      phone.includes(query) ||
-      (queryDigits.length > 0 && phoneDigits.includes(queryDigits))
-    );
-  });
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-
-  useEffect(() => {
-    if (currentPage > totalPages) {
-      setCurrentPage(totalPages);
-    }
-  }, [currentPage, totalPages]);
+  const totalPages = Math.max(
+    1, Math.ceil(directoryTotal / PAGE_SIZE)
+  );
 
   const startIndex = (currentPage - 1) * PAGE_SIZE;
-  const visible = filtered.slice(startIndex, startIndex + PAGE_SIZE);
 
-  const selected = customers.find(
-    (customer) => customerKey(customer) === selectedKey
-  );
-
-  const history = selected
-    ? [...(selected.history || [])].sort((a, b) =>
-        `${b.date || ""}T${b.time || ""}`.localeCompare(
-          `${a.date || ""}T${a.time || ""}`
-        )
-      )
-    : [];
+  const visibleHistory = historyQuery.data?.appointments || [];
+  const historyTotal = historyQuery.data?.total || 0;
 
   const historyTotalPages = Math.max(
-    1,
-    Math.ceil(history.length / PAGE_SIZE)
+    1, Math.ceil(historyTotal / PAGE_SIZE)
   );
 
-  const visibleHistory = history.slice(
-    (historyPage - 1) * PAGE_SIZE,
-    historyPage * PAGE_SIZE
-  );
+  const completed = historyQuery.data?.completed ?? "-";
+  const cancelled = historyQuery.data?.cancelled ?? "-";
+  const noShows = historyQuery.data?.noShows ?? "-";
 
-  const countStatus = (status) =>
-    history.filter(
-      (appointment) =>
-        String(appointment.status || "").toLowerCase() === status
-    ).length;
+  useEffect(() => {
+    if (directory.status === "ready" && currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [directory.status, currentPage, totalPages]);
 
-  const completed = countStatus("completed");
-  const cancelled =
-    countStatus("cancelled") + countStatus("canceled");
-  const noShows = countStatus("no_show");
+  useEffect(() => {
+    if (
+      historyQuery.status === "ready" &&
+      historyPage > historyTotalPages
+    ) {
+      setHistoryPage(historyTotalPages);
+    }
+  }, [historyQuery.status, historyPage, historyTotalPages]);
 
   const es = lang === "es";
 
@@ -187,11 +174,26 @@ export default function CustomerList({ t, lang, customers = [] }) {
             className="w-full border rounded-lg px-3 py-2 mb-4"
           />
 
-          {customers.length === 0 && (
+          {directory.status === "loading" && (
+            <p role="status">
+              {es ? "Cargando clientes..." : "Loading customers..."}
+            </p>
+          )}
+
+          {directory.status === "error" && (
+            <div role="alert">
+              <p>{es ? "Error al cargar clientes." : "Could not load customers."}</p>
+              <button onClick={directory.retry} className="underline">
+                {es ? "Reintentar" : "Retry"}
+              </button>
+            </div>
+          )}
+
+          {directory.status === "ready" && directoryTotal === 0 && !search.trim() && (
             <p className="text-gray-500 text-sm">{labels.empty}</p>
           )}
 
-          {customers.length > 0 && filtered.length === 0 && (
+          {directory.status === "ready" && directoryTotal === 0 && search.trim() && (
             <p className="text-gray-500 text-sm">{labels.noResults}</p>
           )}
 
@@ -206,7 +208,7 @@ export default function CustomerList({ t, lang, customers = [] }) {
                   key={`${key}-${startIndex + index}`}
                   onClick={() =>
                     {
-                      setSelectedKey(active ? null : key);
+                      setSelected(active ? null : customer);
                       setHistoryPage(1);
                     }
                   }
@@ -315,7 +317,7 @@ export default function CustomerList({ t, lang, customers = [] }) {
 
                 <button
                   type="button"
-                  onClick={() => setSelectedKey(null)}
+                  onClick={() => setSelected(null)}
                   className="text-sm border rounded-lg px-3 py-2 shrink-0"
                 >
                   {labels.close}
@@ -324,7 +326,7 @@ export default function CustomerList({ t, lang, customers = [] }) {
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-6">
                 {[
-                  [labels.appointments, history.length, "text-blue-700"],
+                  [labels.appointments, historyQuery.status === "ready" ? historyTotal : "-", "text-blue-700"],
                   [labels.completed, completed, "text-green-700"],
                   [labels.cancelled, cancelled, "text-red-700"],
                   [labels.noShows, noShows, "text-amber-700"],
@@ -345,7 +347,18 @@ export default function CustomerList({ t, lang, customers = [] }) {
                 {labels.history}
               </h4>
 
-              {history.length === 0 ? (
+              {historyQuery.status === "loading" ? (
+                <p role="status">
+                  {es ? "Cargando historial..." : "Loading history..."}
+                </p>
+              ) : historyQuery.status === "error" ? (
+                <div role="alert">
+                  <p>{es ? "Error al cargar historial." : "Could not load history."}</p>
+                  <button onClick={historyQuery.retry} className="underline">
+                    {es ? "Reintentar" : "Retry"}
+                  </button>
+                </div>
+              ) : historyTotal === 0 ? (
                 <p className="text-sm text-gray-500">
                   {labels.noHistory}
                 </p>

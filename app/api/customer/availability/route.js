@@ -1,3 +1,4 @@
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
@@ -126,16 +127,18 @@ export async function POST(request) {
         .select("start_time, end_time, is_available")
         .eq("provider_id", appointment.provider_id)
         .eq("day_of_week", dayOfWeek),
-      admin.from("provider_blocks")
-        .select("start_time, end_time")
+      loadAppointmentPages(() => admin.from("provider_blocks")
+        .select("id, start_time, end_time")
         .eq("provider_id", appointment.provider_id)
-        .eq("date", date),
-      admin.from("appointments")
-        .select("id, time, duration")
-        .eq("provider_id", appointment.provider_id)
-        .eq("date", date)
-        .eq("status", "confirmed")
-        .neq("id", appointment.id),
+        .eq("date", date)),
+      loadAppointmentPages(() =>
+        admin.from("appointments")
+          .select("id, time, duration")
+          .eq("provider_id", appointment.provider_id)
+          .eq("date", date)
+          .eq("status", "confirmed")
+          .neq("id", appointment.id)
+      ),
     ]);
 
     if (businessHoursResult.error || schedulesResult.error ||

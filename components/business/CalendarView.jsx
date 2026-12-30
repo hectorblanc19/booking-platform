@@ -26,7 +26,10 @@ export default function CalendarView({
   getDaysInMonth,
   changeMonth,
   setSelectedDate,
-  loadAppointmentsForDate,
+  monthStatus,
+  dayStatus,
+  retryMonth,
+  retryDay,
 }) {
   const activeSelectedAppointments = selectedAppointments.filter(
     (a) => a.status !== "cancelled"
@@ -61,6 +64,26 @@ export default function CalendarView({
         </button>
       </div>
 
+      {monthStatus === "loading" && (
+        <p role="status">
+          {lang === "es" ? "Cargando calendario..." : "Loading calendar..."}
+        </p>
+      )}
+
+      {monthStatus === "error" && (
+        <div role="alert">
+          <p>
+            {lang === "es"
+              ? "No se pudo cargar el calendario."
+              : "Could not load the calendar."}
+          </p>
+          <button onClick={retryMonth} className="underline">
+            {lang === "es" ? "Reintentar" : "Retry"}
+          </button>
+        </div>
+      )}
+
+      {monthStatus === "ready" && (
       <div className="grid grid-cols-7 gap-2 text-center">
         {Array.from({ length: getDaysInMonth(selectedMonth) }, (_, i) => {
           const day = i + 1;
@@ -85,7 +108,6 @@ export default function CalendarView({
               `}
               onClick={() => {
                 setSelectedDate(dateStr);
-                loadAppointmentsForDate(dateStr);
               }}
             >
               <strong>{day}</strong>
@@ -104,6 +126,8 @@ export default function CalendarView({
         })}
       </div>
 
+      )}
+
       {selectedDate && (
         <div className="mt-6 border rounded-xl p-4 bg-white shadow">
           <h3 className="text-xl font-semibold mb-3">
@@ -112,7 +136,26 @@ export default function CalendarView({
               : `Appointments for ${selectedDate}`}
           </h3>
 
-          {activeSelectedAppointments.length === 0 && (
+          {dayStatus === "loading" && (
+            <p role="status">
+              {lang === "es" ? "Cargando citas..." : "Loading appointments..."}
+            </p>
+          )}
+
+          {dayStatus === "error" && (
+            <div role="alert">
+              <p>
+                {lang === "es"
+                  ? "No se pudieron cargar las citas."
+                  : "Could not load appointments."}
+              </p>
+              <button onClick={retryDay} className="underline">
+                {lang === "es" ? "Reintentar" : "Retry"}
+              </button>
+            </div>
+          )}
+
+          {dayStatus === "ready" && activeSelectedAppointments.length === 0 && (
             <p>
               {lang === "es"
                 ? "No hay citas activas para este día."
@@ -120,7 +163,7 @@ export default function CalendarView({
             </p>
           )}
 
-          {activeSelectedAppointments.map((a) => (
+          {dayStatus === "ready" && activeSelectedAppointments.map((a) => (
             <div key={a.id} className="border-b py-3 last:border-none">
               <p>
                 <strong>{formatTime12(a.time)}</strong> —{" "}

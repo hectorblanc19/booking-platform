@@ -1,3 +1,9 @@
+
+import {
+  isInternalNotificationRequest,
+  isLocalNotificationTest,
+  verifyAppointmentNotificationAccess
+} from "@/lib/notification-access.server";
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
 import { createClient } from "@supabase/supabase-js";
@@ -29,6 +35,20 @@ export async function POST(req) {
   try {
     const body = await req.json();
     const { appointment_id } = body;
+
+    if (!await verifyAppointmentNotificationAccess(
+      req, appointment_id, "completed"
+    )) {
+      return NextResponse.json(
+        { error: "Forbidden" },
+        { status: 403 }
+      );
+    }
+
+    if (isLocalNotificationTest()) {
+      return NextResponse.json({ success: true, skipped: true });
+    }
+
 
     if (!appointment_id) {
       return NextResponse.json(

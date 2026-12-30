@@ -1,3 +1,5 @@
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
+import { removeStorageFolder } from "@/lib/storage-pagination.mjs";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
@@ -6,62 +8,9 @@ const STORAGE_BUCKET = "barber-photos";
 // --------------------------------------------------
 // Recursively collect every file inside a Storage folder
 // --------------------------------------------------
-async function collectStorageFiles(storage, prefix) {
-  const files = [];
 
-  const { data, error } = await storage
-    .from(STORAGE_BUCKET)
-    .list(prefix, {
-      limit: 1000,
-      sortBy: {
-        column: "name",
-        order: "asc",
-      },
-    });
-
-  if (error) {
-    throw error;
-  }
-
-  for (const item of data || []) {
-    const fullPath = `${prefix}/${item.name}`;
-
-    // Supabase folder entries generally have no file id.
-    if (!item.id) {
-      const nestedFiles = await collectStorageFiles(
-        storage,
-        fullPath
-      );
-
-      files.push(...nestedFiles);
-    } else {
-      files.push(fullPath);
-    }
-  }
-
-  return files;
-}
-
-// --------------------------------------------------
-// Delete every file inside one Storage folder
-// --------------------------------------------------
 async function deleteStorageFolder(storage, prefix) {
-  const files = await collectStorageFiles(
-    storage,
-    prefix
-  );
-
-  if (files.length === 0) {
-    return;
-  }
-
-  const { error } = await storage
-    .from(STORAGE_BUCKET)
-    .remove(files);
-
-  if (error) {
-    throw error;
-  }
+  return removeStorageFolder(storage, STORAGE_BUCKET, prefix);
 }
 
 export async function POST(req) {
@@ -216,10 +165,11 @@ export async function POST(req) {
     const {
       data: providers,
       error: providersError,
-    } = await admin
-      .from("providers")
-      .select("id, photo_url")
-      .eq("business_id", businessId);
+    } = await loadAppointmentPages(() =>
+      admin.from("providers")
+        .select("id, photo_url")
+        .eq("business_id", businessId)
+    );
 
     if (providersError) {
       console.error(
@@ -310,13 +260,14 @@ export async function POST(req) {
     // --------------------------------------------------
     // 3. DELETE PROVIDER AVAILABILITY
     // --------------------------------------------------
-    if (providerIds.length > 0) {
+    for (let offset = 0; offset < providerIds.length; offset += 100) {
+      const batchIds = providerIds.slice(offset, offset + 100);
       const {
         error: availabilityError,
       } = await admin
         .from("provider_availability")
         .delete()
-        .in("provider_id", providerIds);
+        .in("provider_id", batchIds);
 
       if (availabilityError) {
         console.error(

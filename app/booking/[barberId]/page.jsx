@@ -1,10 +1,12 @@
 "use client";
 
+import { getPublicBusySlots } from "@/lib/public-booking-availability";
 import { useEffect, useRef, useState } from "react";
 
 import { useParams } from "next/navigation";
 
 import { supabase } from "@/lib/supabaseClient";
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
 
 // ⭐ FIX: Add this function right here
 
@@ -253,6 +255,7 @@ const bookingLockRef = useRef(false);
   // ⭐ Reviews state
 
 const [reviews, setReviews] = useState([]);
+  const [reviewError, setReviewError] = useState(false);
 
 const [showReviews, setShowReviews] = useState(false);   // ⭐ ADD THIS LINE
 
@@ -356,17 +359,20 @@ if (data?.payment_status === "unpaid") {
 
   async function loadReviews() {
 
-    const { data, error } = await supabase
+    setReviewError(false);
 
-      .from("ratings")
+    const { data, error } = await loadAppointmentPages(() =>
+      supabase.from("ratings")
+        .select("id, rating, review_text, created_at")
+        .eq("barber_id", barberId)
+    );
 
-      .select("rating, review_text, created_at")
+    setReviewError(Boolean(error));
 
-      .eq("barber_id", barberId)
-
-      .order("created_at", { ascending: false });
-
-    if (!error) setReviews(data || []);
+    setReviews((data || []).sort((a, b) =>
+      String(b.created_at || "").localeCompare(String(a.created_at || "")) ||
+      a.id.localeCompare(b.id)
+    ));
 
   }
 
@@ -438,17 +444,24 @@ if (data?.payment_status === "unpaid") {
 
     // ⭐ Load existing appointments
 
-const { data: appointments } = await supabase
+const { data: appointments, error: appointmentError } =
+  await getPublicBusySlots("barber", barberId, selectedDate);
 
-  .from("appointments")
+if (appointmentError) {
+  console.error("Appointment availability lookup failed:", appointmentError);
 
-  .select("*")
+  setAvailableTimes([]);
+  setTime("");
+  setLoadingTimes(false);
 
-  .eq("barber_id", barberId)
+  alert(
+    lang === "es"
+      ? "No se pudo verificar la disponibilidad. Intenta otra vez."
+      : "Could not verify availability. Please try again."
+  );
 
-  .eq("date", selectedDate)
-
-  .eq("status", "confirmed");
+  return;
+}
 
 // ⭐ FIX: Remove slots that partially overlap with existing appointments
 
@@ -500,7 +513,7 @@ if (appointments && appointments.length > 0) {
 
 // ⭐ Blocked hours
 
-const { data: blocks } = await supabase
+const { data: blocks, error: blockError } = await loadAppointmentPages(() => supabase
 
   .from("barber_blocks")
 
@@ -508,7 +521,18 @@ const { data: blocks } = await supabase
 
   .eq("barber_id", barberId)
 
-  .eq("date", selectedDate);
+  .eq("date", selectedDate));
+
+    if (blockError) {
+      console.error("Blocked hours lookup failed:", blockError);
+      setAvailableTimes([]);
+      setTime("");
+      setLoadingTimes(false);
+      alert(lang === "es"
+        ? "No se pudo verificar la disponibilidad."
+        : "Could not verify availability.");
+      return;
+    }
 
 if (blocks && blocks.length > 0) {
 
@@ -894,7 +918,13 @@ setLoadingTimes(false);
 
   </h2>
 
-  {reviews.length > 0 ? (
+  {reviewError ? (
+    <p role="alert">
+      {lang === "es"
+        ? "No se pudieron cargar las reseñas."
+        : "Could not load reviews."}
+    </p>
+  ) : reviews.length > 0 ? (
 
     <>
 

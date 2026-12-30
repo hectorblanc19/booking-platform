@@ -1,3 +1,4 @@
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
 import { createClient } from "@supabase/supabase-js";
@@ -145,7 +146,7 @@ export async function GET(req) {
      * Get completed appointments from the target date.
      */
    const { data: targetAppointments, error } =
-  await supabase
+  await loadAppointmentPages(() => supabase
     .from("appointments")
     .select(`
       id,
@@ -163,7 +164,7 @@ export async function GET(req) {
       lang
     `)
     .eq("status", "completed")
-    .eq("date", targetDateString);
+    .eq("date", targetDateString));
 
 if (error) {
   console.error(
@@ -209,7 +210,7 @@ if (error) {
     ];
 
     const { data: allCompleted, error: allError } =
-  await supabase
+  await loadAppointmentPages(() => supabase
     .from("appointments")
     .select(`
       id,
@@ -227,7 +228,8 @@ if (error) {
       lang
     `)
     .eq("status", "completed")
-    .lte("date", new Date().toISOString().split("T")[0]);
+    .gte("date", targetDateString)
+    .lte("date", new Date().toISOString().split("T")[0]));
 
 if (allError) {
   console.error(

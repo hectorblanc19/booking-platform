@@ -1,3 +1,4 @@
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
 import { createClient } from "@supabase/supabase-js";
@@ -498,13 +499,13 @@ export async function GET(req) {
 
       const dates = [...candidateDates].sort();
 
-      const { data, error } = await supabase
+      const { data, error } = await loadAppointmentPages(() => supabase
         .from("appointments")
         .select("*")
         .gte("date", dates[0])
         .lte("date", dates[dates.length - 1])
         .eq("status", "confirmed")
-        .is("reminder_sent", null);
+        .is("reminder_sent", null));
 
       if (error) {
         emailPushStatus = "error";
@@ -519,13 +520,19 @@ export async function GET(req) {
 
 
         if (businessIds.length > 0) {
-          const { data: businesses, error: businessError } = await supabase
-            .from("businesses")
-            .select("id, timezone")
-            .in("id", businessIds);
+          const businesses = [];
 
-          if (businessError) {
-            throw businessError;
+          for (let offset = 0; offset < businessIds.length; offset += 100) {
+            const ids = businessIds.slice(offset, offset + 100);
+
+            const { data, error: businessError } = await supabase
+              .from("businesses")
+              .select("id, timezone")
+              .in("id", ids);
+
+            if (businessError) throw businessError;
+
+            businesses.push(...(data || []));
           }
 
           for (const business of businesses || []) {
@@ -611,13 +618,11 @@ export async function GET(req) {
             const groupId = appt.group_id;
 
             const { data: groupMembers, error: groupError } =
-              await supabase
+              await loadAppointmentPages(() => supabase
                 .from("appointments")
                 .select("*")
                 .eq("group_id", groupId)
-                .eq("status", "confirmed")
-                .order("date", { ascending: true })
-                .order("time", { ascending: true });
+                .eq("status", "confirmed"));
 
             if (groupError || !groupMembers?.length) {
               console.error("Group reminder lookup failed:", groupError);
@@ -784,11 +789,11 @@ export async function GET(req) {
                   throw new Error("Missing organizer appointment link");
                 }
 
-                const { data: tokens, error: tokenError } = await supabase
+                const { data: tokens, error: tokenError } = await loadAppointmentPages(() => supabase
                   .from("push_tokens")
-                  .select("subscription")
+                  .select("id, subscription")
                   .eq("user_id", first.secret_link)
-                  .eq("role", "customer");
+                  .eq("role", "customer"));
 
                 if (tokenError) {
                   throw tokenError;
@@ -1147,13 +1152,14 @@ if (appt.customer_email && resend) {
           try {
             const {
               data: tokens,
+              error: tokenError,
             } =
-              await supabase
+              await loadAppointmentPages(() => supabase
                 .from(
                   "push_tokens"
                 )
                 .select(
-                  "subscription"
+                  "id, subscription"
                 )
                 .eq(
                   "user_id",
@@ -1162,7 +1168,9 @@ if (appt.customer_email && resend) {
                 .eq(
                   "role",
                   "customer"
-                );
+                ));
+
+            if (tokenError) throw tokenError;
 
             if (
               !tokens ||
@@ -1337,7 +1345,7 @@ if (appt.customer_email && resend) {
         data,
         error,
       } =
-        await supabase
+        await loadAppointmentPages(() => supabase
           .from(
             "appointments"
           )
@@ -1345,7 +1353,7 @@ if (appt.customer_email && resend) {
           .gte("date", getPreviousCalendarDate(currentDate))
           .lte("date", getNextCalendarDate(getNextCalendarDate(tomorrowDate)))
           .eq("status", "confirmed")
-          .eq("whatsapp_reminder_sent", false);
+          .eq("whatsapp_reminder_sent", false));
 
       if (error) {
         whatsappStatus =
@@ -1840,14 +1848,14 @@ if (appt.customer_email && resend) {
 
     try {
       const { data: pendingGroupAppointments, error: groupQueryError } =
-        await supabase
+        await loadAppointmentPages(() => supabase
           .from("appointments")
           .select("*")
           .not("group_id", "is", null)
           .eq("status", "confirmed")
           .eq("group_whatsapp_reminder_sent", false)
           .gte("date", getPreviousCalendarDate(currentDate))
-          .lte("date", getNextCalendarDate(getNextCalendarDate(currentDate)));
+          .lte("date", getNextCalendarDate(getNextCalendarDate(currentDate))));
 
       if (groupQueryError) {
         throw groupQueryError;
@@ -1871,12 +1879,11 @@ if (appt.customer_email && resend) {
         let groupClaimed = false;
         try {
           const { data: groupMembers, error: membersError } =
-            await supabase
+            await loadAppointmentPages(() => supabase
               .from("appointments")
               .select("*")
               .eq("group_id", groupId)
-              .eq("status", "confirmed")
-              .order("time", { ascending: true });
+              .eq("status", "confirmed"));
 
           if (membersError) throw membersError;
 

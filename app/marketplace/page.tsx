@@ -1,3 +1,4 @@
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
 import { createClient } from "@/utils/supabase/server";
 import MarketplaceClient from "./MarketplaceClient";
 
@@ -9,7 +10,7 @@ export default async function MarketplacePage({ searchParams }) {
   const supabase = createClient();
 
   // ⭐ Fetch active barbers
-  const { data: barbers } = await supabase
+  const { data: barbers, error: barberError } = await loadAppointmentPages(() => supabase
     .from("barbers")
     .select(`
       id,
@@ -26,10 +27,10 @@ export default async function MarketplacePage({ searchParams }) {
       featured,
       services
     `)
-    .eq("active", true);
+    .eq("active", true));
 
  // ⭐ Fetch businesses
-const { data: businesses } = await supabase
+const { data: businesses, error: businessError } = await loadAppointmentPages(() => supabase
   .from("businesses")
   .select(`
     id,
@@ -40,10 +41,20 @@ const { data: businesses } = await supabase
     category,
     featured,
     photo_url
-  `);  
+  `));
 
   // ⭐ Add empty lat/lng values because businesses table
   // does not currently have those columns
+  if (barberError || businessError) {
+    return (
+      <div role="alert" className="p-6 text-center">
+        {lang === "es"
+          ? "No se pudo cargar el directorio."
+          : "Could not load the marketplace."}
+      </div>
+    );
+  }
+
   const marketplaceBusinesses = (businesses || []).map((business) => ({
     ...business,
     lat: null,

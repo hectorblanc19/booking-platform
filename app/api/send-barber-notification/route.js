@@ -1,4 +1,12 @@
-﻿import { NextResponse } from "next/server";
+
+import {
+  isInternalNotificationRequest,
+  isLocalNotificationTest,
+  verifyAppointmentNotificationAccess
+} from "@/lib/notification-access.server";
+import { sendVerifiedAppointmentNotification } from "@/lib/verified-appointment-notifications.server";
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
+import { NextResponse } from "next/server";
 import { Resend } from "resend";
 import { createClient } from "@supabase/supabase-js";
 import { sendPushToSubscription } from "@/lib/push";
@@ -48,6 +56,38 @@ const SERVICE_TRANSLATIONS = {
 };
 
 export async function POST(req) {
+  if (!isInternalNotificationRequest(req)) {
+    const body = await req.json().catch(() => null);
+    const appointmentId = body?.appointment_id;
+
+    if (!await verifyAppointmentNotificationAccess(
+      req, appointmentId, "cancelled"
+    )) {
+      return NextResponse.json(
+        { error: "Forbidden" },
+        { status: 403 }
+      );
+    }
+
+    if (isLocalNotificationTest()) {
+      return NextResponse.json({ success: true, skipped: true });
+    }
+
+    const result = await sendVerifiedAppointmentNotification({
+      appointmentId,
+      notificationType: "cancelled"
+    });
+
+    return NextResponse.json(
+      { success: result?.success === true },
+      { status: result?.success ? 200 : 502 }
+    );
+  }
+
+  if (isLocalNotificationTest()) {
+    return NextResponse.json({ success: true, skipped: true });
+  }
+
   const body = await req.json();
 
   const {
@@ -425,9 +465,9 @@ export async function POST(req) {
       const {
         data: tokens,
         error: tokenError,
-      } = await supabase
+      } = await loadAppointmentPages(() => supabase
         .from("push_tokens")
-        .select("subscription")
+        .select("id, subscription")
         .eq(
           "user_id",
           professionalId
@@ -435,14 +475,9 @@ export async function POST(req) {
         .eq(
           "role",
           "barber"
-        );
+        ));
 
-      if (tokenError) {
-        console.error(
-          "Barber push-token lookup error:",
-          tokenError
-        );
-      }
+      if (tokenError) throw tokenError;
 
       if (
         !tokens ||

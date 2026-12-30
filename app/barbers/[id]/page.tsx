@@ -1,3 +1,5 @@
+import { loadCatalogPages } from "@/lib/catalog-pagination.mjs";
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
 import OpenStatusClient from "../../../components/OpenStatusClient";
 import { createClient } from "@/utils/supabase/server";
 import Image from "next/image";
@@ -89,11 +91,10 @@ export default async function BarberProfilePage({ params, searchParams }) {
     .eq("id", barber.business_id)
     .single();
 
-  const { data: gallery } = await supabase
+  const { data: gallery } = await loadCatalogPages(() => supabase
   .from("barber_gallery")
   .select("*")
-  .eq("barber_id", id)
-  .order("created_at", { ascending: false });
+  .eq("barber_id", id), [{"field":"created_at","descending":true}]);
 
   const { data: slots } = await supabase
     .from("availability")
@@ -101,11 +102,16 @@ export default async function BarberProfilePage({ params, searchParams }) {
     .eq("barber_id", id)
     .order("date", { ascending: true });
 
-  const { data: reviews } = await supabase
+  const { data: reviewRows, error: reviewError } =
+    await loadAppointmentPages(() => supabase
   .from("ratings")
   .select("*")
-  .eq("barber_id", id)
-  .order("created_at", { ascending: false });
+  .eq("barber_id", id));
+
+  const reviews = (reviewRows || []).sort((a, b) =>
+    String(b.created_at || "").localeCompare(String(a.created_at || "")) ||
+    a.id.localeCompare(b.id)
+  );
 
 // ⭐ ADD THIS RIGHT HERE — WEEKLY HOURS QUERY
 const { data: weekly } = await supabase
@@ -487,11 +493,19 @@ return (
       )}
 
       {/* ⭐ ReviewsClient */}
+      {reviewError ? (
+      <p role="alert" className="text-center p-4">
+        {lang === "es"
+          ? "No se pudieron cargar las reseñas."
+          : "Could not load customer reviews."}
+      </p>
+    ) : (
       <ReviewsClient
-        reviews={reviews || []}
+        reviews={reviews}
         averageRating={averageRating}
         lang={lang}
       />
+    )}
 
     </div>
   );

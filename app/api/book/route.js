@@ -1,3 +1,4 @@
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
@@ -554,12 +555,12 @@ if (isProviderBooking) {
       const {
         data: existingAppointments,
         error: existingError,
-      } = await supabase
+      } = await loadAppointmentPages(() => supabase
         .from("appointments")
         .select("id, time, duration")
         .eq("provider_id", provider_id)
         .eq("date", date)
-        .eq("status", "confirmed");
+        .eq("status", "confirmed"));
 
       if (existingError) {
         console.error(
@@ -603,11 +604,11 @@ if (isProviderBooking) {
       const {
         data: providerBlocks,
         error: blocksError,
-      } = await supabase
+      } = await loadAppointmentPages(() => supabase
         .from("provider_blocks")
-        .select("start_time, end_time")
+        .select("id, start_time, end_time")
         .eq("provider_id", provider_id)
-        .eq("date", date);
+        .eq("date", date));
 
       if (blocksError) {
         console.error(
@@ -660,12 +661,12 @@ if (isProviderBooking) {
       const {
         data: existingAppointments,
         error: existingError,
-      } = await supabase
+      } = await loadAppointmentPages(() => supabase
         .from("appointments")
         .select("id, date, time, duration")
         .eq("barber_id", barber)
         .eq("date", date)
-        .eq("status", "confirmed");
+        .eq("status", "confirmed"));
 
       if (existingError) {
         console.error(
@@ -880,6 +881,21 @@ if (isProviderBooking) {
     // must never make the customer think booking failed.
     // =========================================================
 
+    // LOCAL_BOOKING_NOTIFICATION_GUARD
+    const supabaseHost =
+      new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).hostname;
+
+    if (["127.0.0.1", "localhost", "[::1]"].includes(supabaseHost)) {
+      console.log("Local booking: notifications suppressed.");
+
+      return json({
+        success: true,
+        already_created: false,
+        secret_link,
+        appointment
+      });
+    }
+
     const baseUrl =
       process.env.NEXT_PUBLIC_BASE_URL ||
       "https://www.flowpaydr.com";
@@ -891,9 +907,13 @@ if (isProviderBooking) {
     if (customer_email) {
       notificationJobs.push(
         fetch(`${baseUrl}/api/send-confirmation`, {
-          method: "POST",
+          method: "POST", redirect: "error",
           headers: {
             "Content-Type": "application/json",
+    "x-flowpay-internal":
+      process.env.BOOKING_INTERNAL_NOTIFICATION_SECRET ||
+      process.env.CRON_SECRET || "",
+
           },
           body: JSON.stringify({
             customer_email,
@@ -934,9 +954,13 @@ if (isProviderBooking) {
         fetch(
           `${baseUrl}/api/send-barber-notification`,
           {
-            method: "POST",
+            method: "POST", redirect: "error",
             headers: {
               "Content-Type": "application/json",
+    "x-flowpay-internal":
+      process.env.BOOKING_INTERNAL_NOTIFICATION_SECRET ||
+      process.env.CRON_SECRET || "",
+
             },
             body: JSON.stringify({
               provider_email: providerInfo.email,
@@ -977,9 +1001,13 @@ if (isProviderBooking) {
           fetch(
             `${baseUrl}/api/send-barber-notification`,
             {
-              method: "POST",
+              method: "POST", redirect: "error",
               headers: {
                 "Content-Type": "application/json",
+    "x-flowpay-internal":
+      process.env.BOOKING_INTERNAL_NOTIFICATION_SECRET ||
+      process.env.CRON_SECRET || "",
+
               },
               body: JSON.stringify({
                 barber_email: barberInfo.email,

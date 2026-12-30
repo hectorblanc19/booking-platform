@@ -1,3 +1,4 @@
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
 import { sendVerifiedAppointmentNotification } from "@/lib/verified-appointment-notifications.server";
 
 import { NextResponse } from "next/server";
@@ -313,11 +314,11 @@ export async function POST(request) {
     }
 
     const { data: blocks, error: blockError } =
-      await admin
+      await loadAppointmentPages(() => admin
         .from("provider_blocks")
-        .select("start_time, end_time")
+        .select("id, start_time, end_time")
         .eq("provider_id", appointment.provider_id)
-        .eq("date", date);
+        .eq("date", date));
 
     if (blockError) {
       return json(
@@ -344,13 +345,15 @@ export async function POST(request) {
     }
 
     const { data: conflicts, error: conflictError } =
-      await admin
-        .from("appointments")
-        .select("id, time, duration")
-        .eq("provider_id", appointment.provider_id)
-        .eq("date", date)
-        .eq("status", "confirmed")
-        .neq("id", appointment.id);
+      await loadAppointmentPages(() =>
+        admin
+          .from("appointments")
+          .select("id, time, duration")
+          .eq("provider_id", appointment.provider_id)
+          .eq("date", date)
+          .eq("status", "confirmed")
+          .neq("id", appointment.id)
+      );
 
     if (conflictError) {
       return json(

@@ -1,4 +1,6 @@
 "use client";
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
+
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
@@ -68,6 +70,7 @@ export default function ProviderBlockingPanel({
   const tr = t[lang] || t.es;
 
   const [blocks, setBlocks] = useState([]);
+  const [blocksError, setBlocksError] = useState(false);
   const [date, setDate] = useState("");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -106,19 +109,26 @@ export default function ProviderBlockingPanel({
   async function loadBlocks() {
     if (!providerId) return;
 
-    const { data, error } = await supabase
-      .from("provider_blocks")
-      .select("*")
-      .eq("provider_id", providerId)
-      .order("date", { ascending: true })
-      .order("start_time", { ascending: true });
+    setBlocksError(false);
+
+    const { data, error } = await loadAppointmentPages(() =>
+      supabase.from("provider_blocks")
+        .select("*")
+        .eq("provider_id", providerId)
+    );
 
     if (error) {
-      console.error("Provider blocks loading error:", error);
+      console.error("Could not load blocked hours:", error);
+      setBlocksError(true);
+      setBlocks([]);
       return;
     }
 
-    setBlocks(data || []);
+    setBlocks([...data].sort((a, b) =>
+      String(a.date).localeCompare(String(b.date)) ||
+      String(a.start_time).localeCompare(String(b.start_time)) ||
+      a.id.localeCompare(b.id)
+    ));
   }
 
   function resetForm() {
@@ -403,7 +413,17 @@ export default function ProviderBlockingPanel({
           {tr.existing}
         </h3>
 
-        {blocks.length === 0 && <p>{tr.none}</p>}
+        {blocksError && (
+          <div role="alert">
+            <p>{lang === "es"
+              ? "No se pudieron cargar los bloqueos."
+              : "Could not load blocked hours."}</p>
+            <button onClick={loadBlocks} className="underline">
+              {lang === "es" ? "Reintentar" : "Retry"}
+            </button>
+          </div>
+        )}
+        {!blocksError && blocks.length === 0 && <p>{tr.none}</p>}
 
         {blocks.map((block) => {
           const isFullDay =

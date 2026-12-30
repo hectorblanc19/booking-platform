@@ -1,4 +1,9 @@
 "use client";
+import { loadCatalogPages } from "@/lib/catalog-pagination.mjs";
+
+
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
+
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
@@ -13,6 +18,8 @@ import BusinessQRCode from "@/components/business/BusinessQRCode";
 import TodaysSchedule from "@/components/business/TodaysSchedule";
 import CustomerList from "@/components/business/CustomerList";
 import CalendarView from "@/components/business/CalendarView";
+import { useBusinessAppointmentScope } from "@/lib/use-business-appointment-scope";
+import { useBusinessCustomerQuery } from "@/lib/use-business-customer-query";
 import AllAppointments from "@/components/business/AllAppointments";
 import BarberManagement from "@/components/business/BarberManagement";
 import BusinessProfileCustomizer from "@/components/BusinessProfileCustomizer";
@@ -92,8 +99,6 @@ const [barbers, setBarbers] = useState([]);
 const [providers, setProviders] = useState([]);
 const [grantingProviderAccessId, setGrantingProviderAccessId] = useState(null);
 const [services, setServices] = useState([]);
-const [appointments, setAppointments] = useState([]);
-const [customers, setCustomers] = useState([]);
 const [loading, setLoading] = useState(true);
 
 // BUSINESS GOOGLE MAPS PIN
@@ -163,7 +168,6 @@ const isTourBusiness =
 
   const [selectedMonth, setSelectedMonth] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState(null);
-  const [selectedAppointments, setSelectedAppointments] = useState([]);
   const [newBarberPin, setNewBarberPin] = useState("");
   const [newBarberServices, setNewBarberServices] = useState([]);
   const [newBarberDays, setNewBarberDays] = useState([]);
@@ -259,6 +263,61 @@ const [accessGranted, setAccessGranted] = useState(false);
 const [checkingAuth, setCheckingAuth] = useState(true);
 const [isFlowPayAdmin, setIsFlowPayAdmin] = useState(false);
 
+const calendarEnabled = accessGranted && !loading &&
+  (activeTab === "inicio" || activeTab === "citas");
+
+const [clock, setClock] = useState(() => new Date());
+
+useEffect(() => {
+  if (!calendarEnabled) return;
+
+  setClock(new Date());
+
+  const timer = setInterval(() => {
+    setClock(new Date());
+  }, 60000);
+
+  return () => clearInterval(timer);
+}, [calendarEnabled]);
+
+const dateParts = new Intl.DateTimeFormat("en-US", {
+  timeZone: businessTimezone,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit"
+}).formatToParts(clock);
+
+const dateValues = Object.fromEntries(
+  dateParts.map(part => [part.type, part.value])
+);
+
+const today =
+  dateValues.year + "-" +
+  dateValues.month + "-" +
+  dateValues.day;
+
+const todaySchedule = useBusinessAppointmentScope(
+  businessId,
+  "date=" + today,
+  calendarEnabled
+);
+
+const calendarMonth =
+  selectedMonth.getFullYear() + "-" +
+  String(selectedMonth.getMonth() + 1).padStart(2, "0");
+
+const calendar = useBusinessAppointmentScope(
+  businessId,
+  "month=" + calendarMonth,
+  calendarEnabled
+);
+
+const calendarDay = useBusinessAppointmentScope(
+  businessId,
+  "date=" + (selectedDate || ""),
+  calendarEnabled && Boolean(selectedDate)
+);
+
 useEffect(() => {
   checkBusinessAccess();
 }, [businessId]);
@@ -347,6 +406,19 @@ async function checkBusinessAccess() {
 
   // collapsible sections per barber
   const [openBarbers, setOpenBarbers] = useState({});
+
+  const appointmentGroups = useBusinessCustomerQuery(
+    businessId,
+    {
+      mode: "appointment-groups",
+      legacy: Boolean(isBarberBusiness),
+      professional: filterBarberId === "all" ? null : filterBarberId,
+      date: filterDate || null,
+      month: filterMonth === "all" ? null : filterMonth,
+      pages: pageByBarber
+    },
+    calendarEnabled
+  );
 
   const t = {
     en: {
@@ -636,17 +708,17 @@ async function loadDashboard() {
     }
 
 
-   const { data: bar } = await supabase
+   const { data: bar } = await loadCatalogPages(() => supabase
   .from("barbers")
   .select("*")
-  .eq("business_id", businessId);
+  .eq("business_id", businessId), []);
 
 setBarbers(bar || []);
 
-const { data: prov, error: providerError } = await supabase
+const { data: prov, error: providerError } = await loadCatalogPages(() => supabase
   .from("providers")
   .select("*")
-  .eq("business_id", businessId);
+  .eq("business_id", businessId), []);
 
 if (providerError) {
   console.error("Provider loading error:", providerError);
@@ -654,11 +726,10 @@ if (providerError) {
 
 setProviders(prov || []);
 
-const { data: serviceData, error: serviceError } = await supabase
+const { data: serviceData, error: serviceError } = await loadCatalogPages(() => supabase
   .from("business_services")
   .select("*")
-  .eq("business_id", businessId)
-  .order("name", { ascending: true });
+  .eq("business_id", businessId), [{"field":"name","descending":false}]);
 
 if (serviceError) {
   console.error("Service loading error:", serviceError);
@@ -666,74 +737,6 @@ if (serviceError) {
 
 setServices(serviceData || []);
 
-    const { data: sessionData, error: sessionError } =
-      await supabase.auth.getSession();
-
-    if (sessionError || !sessionData?.session?.access_token) {
-      console.error("Missing business authentication session");
-      setLoading(false);
-      return;
-    }
-
-    const appointmentResponse = await fetch(
-      `/api/business/appointments?businessId=${encodeURIComponent(businessId)}`,
-      {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${sessionData.session.access_token}`,
-        },
-        cache: "no-store",
-      }
-    );
-
-    if (!appointmentResponse.ok) {
-      console.error(
-        "Business appointments API error:",
-        appointmentResponse.status
-      );
-      setLoading(false);
-      return;
-    }
-
-    const appointmentResult = await appointmentResponse.json();
-    const appt = appointmentResult.appointments || [];
-
-    setAppointments(appt || []);
-
-    const unique = {};
-
-    (appt || []).forEach((a, index) => {
-      const phone = String(a.customer_phone || "").trim();
-      const email = String(a.customer_email || "").trim().toLowerCase();
-
-      // Keep country codes when provided. Do not guess missing codes.
-      const normalizedPhone = phone.replace(/\D/g, "");
-
-      const key = normalizedPhone
-        ? `phone:${normalizedPhone}`
-        : email
-          ? `email:${email}`
-          : `appointment:${a.id || index}`;
-
-      if (!unique[key]) {
-        unique[key] = {
-          name: a.customer_name,
-          email: a.customer_email,
-          phone: a.customer_phone,
-          last: a.date,
-          count: 1,
-          history: [a],
-        };
-      } else {
-        unique[key].count++;
-        unique[key].history.push(a);
-
-        if (a.date && (!unique[key].last || a.date > unique[key].last)) {
-          unique[key].last = a.date;
-        }
-      }
-    });
-    setCustomers(Object.values(unique));
     setLoading(false);
   }
 
@@ -1897,13 +1900,13 @@ async function addTourReservation() {
     const {
       data: existingReservations,
       error: capacityError,
-    } = await supabase
+    } = await loadAppointmentPages(() => supabase
       .from("appointments")
-      .select("service_id, service, time, guest_count, status")
+      .select("id, service_id, service, time, guest_count, status")
       .eq("business_id", businessId)
       .eq("provider_id", providerId)
       .eq("date", newAppointmentDate)
-      .eq("status", "confirmed");
+      .eq("status", "confirmed"));
 
     if (capacityError) {
       console.error(
@@ -1964,6 +1967,7 @@ async function addTourReservation() {
     } = await supabase
       .from("appointments")
       .insert({
+        secret_link: crypto.randomUUID(),
         business_id: businessId,
         currency: business?.currency || "DOP",
         barber_id: null,
@@ -1988,7 +1992,7 @@ async function addTourReservation() {
         lang: lang,
         whatsapp_reminder_sent: false,
       })
-      .select("id")
+      .select("id, secret_link")
       .single();
 
     if (insertError) {
@@ -2033,7 +2037,7 @@ async function addTourReservation() {
               business_id: businessId,
               date: newAppointmentDate,
               time: newAppointmentTime,
-              secret_link: `${baseUrl}/customer/${createdReservation.id}`,
+              secret_link: `${baseUrl}/customer/${encodeURIComponent(createdReservation.secret_link)}`,
               lang: lang,
               guest_count: requestedGuests,
               pickup_location: newTourPickupLocation.trim(),
@@ -2207,23 +2211,25 @@ async function addAppointment() {
     }
 // CHECK APPOINTMENT OVERLAP
 // --------------------------------------------------
-let query = supabase
-  .from("appointments")
-  .select("id, barber_id, provider_id, customer_name, time, duration")
-  .eq("business_id", businessId)
-  .eq("date", newAppointmentDate)
-  .eq("status", "confirmed");
-
-if (isBarberBusiness && newAppointmentBarberId) {
-  query = query.eq("barber_id", newAppointmentBarberId);
-}
-
-if (!isBarberBusiness && effectiveProviderId) {
-  query = query.eq("provider_id", effectiveProviderId);
-}
-
 const { data: existingAppointments, error: checkError } =
-  await query;
+  await loadAppointmentPages(() => {
+    let query = supabase
+      .from("appointments")
+      .select("id, barber_id, provider_id, customer_name, time, duration")
+      .eq("business_id", businessId)
+      .eq("date", newAppointmentDate)
+      .eq("status", "confirmed");
+
+    if (isBarberBusiness && newAppointmentBarberId) {
+      query = query.eq("barber_id", newAppointmentBarberId);
+    }
+
+    if (!isBarberBusiness && effectiveProviderId) {
+      query = query.eq("provider_id", effectiveProviderId);
+    }
+
+    return query;
+  });
 
 if (checkError) {
   console.error("Availability check error:", checkError);
@@ -2309,14 +2315,16 @@ if (isBarberBusiness) {
     // Only generic businesses use business_services here.
     // This leaves the barber appointment behavior unchanged.
     if (!isBarberBusiness) {
-      appointmentData.secret_link = crypto.randomUUID();
+      // The database generates the private appointment token.
       appointmentData.duration = serviceDuration;
       appointmentData.price = servicePrice;
     }
 
     const { error } = await supabase
-      .from("appointments")
-      .insert(appointmentData);
+      .rpc("booking_create_manual_appointment", {
+        p_data: appointmentData,
+        p_is_barber: isBarberBusiness
+      });
 
     if (error) {
       console.error("Add appointment error:", error);
@@ -2364,105 +2372,24 @@ const providerMap = Object.fromEntries(
   providers.map((p) => [p.id, p.name])
 );
 
-  const today = new Intl.DateTimeFormat("en-CA", {
-    timeZone: businessTimezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-}).format(new Date());
-  const todaysAppointments = appointments.filter((a) => a.date === today);
+
 
   function getDaysInMonth(date) {
     return new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
   }
-  async function loadAppointmentsForDate(dateStr) {
-    try {
-      const { data: sessionData, error: sessionError } =
-        await supabase.auth.getSession();
-
-      if (sessionError || !sessionData?.session?.access_token) {
-        throw new Error("Authentication required");
-      }
-
-      const response = await fetch(
-        `/api/business/appointments?businessId=${encodeURIComponent(businessId)}`,
-        {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${sessionData.session.access_token}`,
-          },
-          cache: "no-store",
-        }
-      );
-
-      if (!response.ok) {
-        throw new Error(`Appointment API error: ${response.status}`);
-      }
-
-      const result = await response.json();
-
-      setSelectedAppointments(
-        (result.appointments || []).filter(
-          (appointment) => appointment.date === dateStr
-        )
-      );
-    } catch (error) {
-      console.error("Error loading calendar appointments:", error);
-      setSelectedAppointments([]);
-      alert(
-        lang === "es"
-          ? "No se pudieron cargar las citas del calendario."
-          : "Could not load calendar appointments."
-      );
-    }
-  }
-
   function changeMonth(offset) {
-    const newMonth = new Date(selectedMonth);
-    newMonth.setMonth(newMonth.getMonth() + offset);
-    setSelectedMonth(newMonth);
-    setSelectedDate(null);
-    setSelectedAppointments([]);
-  }
+    setSelectedMonth(previous =>
+      new Date(
+        previous.getFullYear(),
+        previous.getMonth() + offset,
+        1
+      )
+    );
 
-  /* FILTER + GROUP + PAGINATION LOGIC */
+    setSelectedDate(null);
+  }
 
   const APPOINTMENTS_PER_PAGE = 20;
-
-// FILTER APPOINTMENTS
-const filteredAppointments = appointments.filter((a) => {
-  
-// filter by barber / provider
-if (filterBarberId !== "all") {
-  if (isBarberBusiness && a.barber_id !== filterBarberId) return false;
-  if (!isBarberBusiness && a.provider_id !== filterBarberId) return false;
-}
-  // filter by exact date
-  if (filterDate && a.date !== filterDate) return false;
-
-  // filter by month (YYYY-MM)
-  if (filterMonth !== "all") {
-    const monthStr = a.date.slice(0, 7); // "YYYY-MM"
-    if (monthStr !== filterMonth) return false;
-  }
-
-  return true;
-});
-
-// GROUP BY BARBER / PROVIDER
-const groupedByBarber = {};
-
-filteredAppointments.forEach((a) => {
-  const personId = isBarberBusiness
-    ? a.barber_id
-    : a.provider_id;
-
-  if (!groupedByBarber[personId]) {
-    groupedByBarber[personId] = [];
-  }
-
-  groupedByBarber[personId].push(a);
-});
 
 // COLLAPSE TOGGLE
 const toggleBarberOpen = (barberId) => {
@@ -3532,7 +3459,9 @@ if (!accessGranted) {
 <TodaysSchedule businessTimezone={businessTimezone}
   t={t}
   lang={lang}
-  todaysAppointments={todaysAppointments}
+  todaysAppointments={todaySchedule.appointments}
+  appointmentStatus={todaySchedule.status}
+  retryAppointments={todaySchedule.retry}
   isBarberBusiness={isBarberBusiness}
   barberMap={barberMap}
   providerMap={providerMap}
@@ -3545,15 +3474,18 @@ if (!accessGranted) {
   lang={lang}
   selectedMonth={selectedMonth}
   selectedDate={selectedDate}
-  selectedAppointments={selectedAppointments}
-  appointments={appointments}
+  selectedAppointments={calendarDay.appointments}
+  appointments={calendar.appointments}
+  monthStatus={calendar.status}
+  dayStatus={calendarDay.status}
+  retryMonth={calendar.retry}
+  retryDay={calendarDay.retry}
   isBarberBusiness={isBarberBusiness}
   barberMap={barberMap}
   providerMap={providerMap}
   getDaysInMonth={getDaysInMonth}
   changeMonth={changeMonth}
   setSelectedDate={setSelectedDate}
-  loadAppointmentsForDate={loadAppointmentsForDate}
 />
 )}
       {/* CUSTOMERS */}
@@ -3561,7 +3493,7 @@ if (!accessGranted) {
 <CustomerList
   t={t}
   lang={lang}
-  customers={customers}
+  businessId={businessId}
 />
 )}
      {/* ALL APPOINTMENTS */}
@@ -3571,15 +3503,16 @@ if (!accessGranted) {
   lang={lang}
   isBarberBusiness={isBarberBusiness}
   filterBarberId={filterBarberId}
-  setFilterBarberId={setFilterBarberId}
+  setFilterBarberId={(value) => {setFilterBarberId(value); setPageByBarber({});}}
   filterDate={filterDate}
-  setFilterDate={setFilterDate}
+  setFilterDate={(value) => {setFilterDate(value); setPageByBarber({});}}
   filterMonth={filterMonth}
-  setFilterMonth={setFilterMonth}
-  appointments={appointments}
+  setFilterMonth={(value) => {setFilterMonth(value); setPageByBarber({});}}
+  appointmentPageData={appointmentGroups.data}
+  appointmentPageStatus={appointmentGroups.status}
+  retryAppointmentPages={appointmentGroups.retry}
   barberMap={barberMap}
   providerMap={providerMap}
-  groupedByBarber={groupedByBarber}
   pageByBarber={pageByBarber}
   openBarbers={openBarbers}
   APPOINTMENTS_PER_PAGE={APPOINTMENTS_PER_PAGE}

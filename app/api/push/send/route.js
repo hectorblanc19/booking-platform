@@ -1,8 +1,26 @@
+
+import {
+  isInternalNotificationRequest,
+  isLocalNotificationTest,
+  verifyAppointmentNotificationAccess
+} from "@/lib/notification-access.server";
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
 import { NextResponse } from "next/server";
 import webpush from "web-push";
 import { createClient } from "@supabase/supabase-js";
 
 export async function POST(req) {
+  if (!isInternalNotificationRequest(req)) {
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401 }
+    );
+  }
+
+  if (isLocalNotificationTest()) {
+    return NextResponse.json({ success: true, skipped: true });
+  }
+
   const supabase = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL,
     process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -22,12 +40,20 @@ export async function POST(req) {
   const userId = role === "business" ? barber_id : secret_link;
 
   // Get push token
-  const { data: tokens, error } = await supabase
+  const { data: tokens, error } = await loadAppointmentPages(() => supabase
     .from("push_tokens")
     .select("*")
-    .eq("user_id", userId);
+    .eq("user_id", userId));
 
-  if (error || !tokens || tokens.length === 0) {
+  if (error) {
+    console.error("Push token retrieval failed:", error);
+    return NextResponse.json(
+      { error: "Could not retrieve push tokens" },
+      { status: 500 }
+    );
+  }
+
+  if (!tokens || tokens.length === 0) {
     return NextResponse.json({ error: "No push token found" }, { status: 404 });
   }
 

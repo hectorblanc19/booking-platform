@@ -2,11 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
 
 export default function AdminPayments() {
   const [businesses, setBusinesses] = useState([]);
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const [selectedBusiness, setSelectedBusiness] = useState(null);
@@ -34,9 +36,10 @@ export default function AdminPayments() {
 
   async function loadPayments() {
     setLoading(true);
+    setLoadError(false);
 
     try {
-      const { data: businessData, error: businessError } = await supabase
+      const { data: businessData, error: businessError } = await loadAppointmentPages(() => supabase
         .from("businesses")
         .select(
           `
@@ -50,14 +53,13 @@ export default function AdminPayments() {
             trial_end_date,
             billing_enabled
           `
-        )
-        .order("name", { ascending: true });
+        ));
 
       if (businessError) {
         throw businessError;
       }
 
-      const { data: paymentData, error: paymentError } = await supabase
+      const { data: paymentData, error: paymentError } = await loadAppointmentPages(() => supabase
         .from("business_payments")
         .select(
           `
@@ -70,19 +72,28 @@ export default function AdminPayments() {
             note,
             created_at
           `
-        )
-        .order("payment_date", { ascending: false })
-        .order("created_at", { ascending: false });
+        ));
 
       if (paymentError) {
         throw paymentError;
       }
 
-      setBusinesses(applyBusinessStatus(businessData || []));
-      setPayments(paymentData || []);
+      const sortedBusinessData = [...businessData].sort(
+        (a, b) => String(a.name || "").localeCompare(String(b.name || ""))
+      );
+
+      const sortedPaymentData = [...paymentData].sort(
+        (a, b) =>
+          String(b.payment_date || "").localeCompare(String(a.payment_date || "")) ||
+          String(b.created_at || "").localeCompare(String(a.created_at || "")) ||
+          a.id.localeCompare(b.id)
+      );
+
+      setBusinesses(applyBusinessStatus(sortedBusinessData));
+      setPayments(sortedPaymentData);
     } catch (error) {
       console.error("Error loading payment dashboard:", error);
-      alert("Could not load payment information.");
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -408,6 +419,17 @@ export default function AdminPayments() {
         return b.payment_date.localeCompare(a.payment_date);
       });
   }, [historyBusiness, payments]);
+
+  if (loadError && !loading) {
+    return (
+      <main className="p-6" role="alert">
+        <p>Could not load complete payment information.</p>
+        <button onClick={loadPayments} className="underline">
+          Retry
+        </button>
+      </main>
+    );
+  }
 
   if (loading) {
     return (

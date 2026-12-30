@@ -7,6 +7,8 @@ export default function TodaysSchedule({
   t,
   lang,
   todaysAppointments,
+  appointmentStatus = "ready",
+  retryAppointments,
   isBarberBusiness,
   barberMap,
   providerMap,
@@ -115,11 +117,10 @@ export default function TodaysSchedule({
     if (!confirmed) return;
 
     const { error } = await supabase
-      .from("appointments")
-      .update({
-        status: newStatus,
-      })
-      .eq("id", appointmentId);
+      .rpc("booking_set_appointment_status", {
+        p_appointment_id: appointmentId,
+        p_status: newStatus
+      });
 
     if (error) {
       console.error(
@@ -145,6 +146,9 @@ export default function TodaysSchedule({
             method: "POST",
             headers: {
               "Content-Type": "application/json",
+      Authorization: "Bearer " +
+        ((await supabase.auth.getSession()).data.session?.access_token || ""),
+
             },
             body: JSON.stringify({
               appointment_id: appointmentId,
@@ -193,11 +197,10 @@ export default function TodaysSchedule({
     }
 
     const { error } = await supabase
-      .from("appointments")
-      .update({
-        status: "cancelled",
-      })
-      .eq("id", appointment.id);
+      .rpc("booking_set_appointment_status", {
+        p_appointment_id: appointment.id,
+        p_status: "cancelled"
+      });
 
     if (error) {
       console.error(
@@ -235,8 +238,12 @@ export default function TodaysSchedule({
               headers: {
                 "Content-Type":
                   "application/json",
+      Authorization: "Bearer " +
+        ((await supabase.auth.getSession()).data.session?.access_token || ""),
+
               },
               body: JSON.stringify({
+appointment_id: appointment.id,
                 provider_email:
                   providerData.email,
 
@@ -333,8 +340,14 @@ export default function TodaysSchedule({
       return;
     }
 
+    if (!appointment.secret_link) {
+      alert("Private appointment link unavailable.");
+      return;
+    }
+
     router.push(
-      `/customer/reschedule?secret=${appointment.id}`
+      "/customer/reschedule?secret=" +
+      encodeURIComponent(appointment.secret_link)
     );
   }
 
@@ -344,12 +357,32 @@ export default function TodaysSchedule({
         {t[lang].todaysSchedule}
       </h2>
 
-      {activeAppointments.length === 0 && (
+      {appointmentStatus === "loading" && (
+        <p role="status">
+          {lang === "es" ? "Cargando citas..." : "Loading appointments..."}
+        </p>
+      )}
+
+      {appointmentStatus === "error" && (
+        <div role="alert">
+          <p>
+            {lang === "es"
+              ? "No se pudieron cargar las citas de hoy."
+              : "Could not load today's appointments."}
+          </p>
+
+          <button onClick={retryAppointments} className="underline">
+            {lang === "es" ? "Reintentar" : "Retry"}
+          </button>
+        </div>
+      )}
+
+      {appointmentStatus === "ready" && activeAppointments.length === 0 && (
         <p>{t[lang].noAppointmentsToday}</p>
       )}
 
       <div className="border rounded-xl p-4 bg-white shadow">
-        {activeAppointments.map((a) => {
+        {appointmentStatus === "ready" && activeAppointments.map((a) => {
           const appointmentPassed =
             isPastAppointment(a);
 

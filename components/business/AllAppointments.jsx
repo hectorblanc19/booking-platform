@@ -26,10 +26,13 @@ export default function AllAppointments({
   setFilterDate,
   filterMonth,
   setFilterMonth,
-  appointments,
+  appointments = [],
+  appointmentPageData,
+  appointmentPageStatus,
+  retryAppointmentPages,
   barberMap,
   providerMap,
-  groupedByBarber,
+  groupedByBarber = {},
   pageByBarber,
   openBarbers,
   APPOINTMENTS_PER_PAGE,
@@ -38,6 +41,25 @@ export default function AllAppointments({
   professionalMode = false,
   businessTimezone = "America/Santo_Domingo",
 }) {  
+
+const serverMode = appointmentPageStatus !== undefined;
+
+const groupEntries = serverMode
+  ? (appointmentPageData?.groups || []).map(group => [
+      group.key,
+      group.appointments,
+      group
+    ])
+  : Object.entries(groupedByBarber);
+
+const monthOptions = Array.from(new Set([
+  ...(serverMode
+    ? (appointmentPageData?.months || [])
+    : appointments
+        .map(a => a.date?.slice(0, 7))
+        .filter(Boolean)),
+  ...(filterMonth && filterMonth !== "all" ? [filterMonth] : [])
+])).sort();
 
 function getDominicanNow() {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -117,11 +139,10 @@ function isPastAppointment(appointment) {
     if (!confirmed) return;
 
     const { error } = await supabase
-      .from("appointments")
-      .update({
-        status: newStatus,
-      })
-      .eq("id", appointmentId);
+      .rpc("booking_set_appointment_status", {
+        p_appointment_id: appointmentId,
+        p_status: newStatus
+      });
 
     if (error) {
       console.error(
@@ -147,6 +168,9 @@ function isPastAppointment(appointment) {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
+      Authorization: "Bearer " +
+        ((await supabase.auth.getSession()).data.session?.access_token || ""),
+
             },
             body: JSON.stringify({
               appointment_id: appointmentId,
@@ -252,15 +276,7 @@ function isPastAppointment(appointment) {
               {lang === "es" ? "Todos" : "All"}
             </option>
 
-            {Array.from(
-              new Set(
-                appointments.map((a) =>
-                  a.date.slice(0, 7)
-                )
-              )
-            )
-              .sort()
-              .map((monthStr) => (
+            {monthOptions.map((monthStr) => (
                 <option
                   key={monthStr}
                   value={monthStr}
@@ -274,8 +290,27 @@ function isPastAppointment(appointment) {
 
       {/* GROUPED + PAGINATED BY BARBER / PROVIDER */}
       <div className="border rounded-xl p-4 bg-white shadow space-y-4">
-        {Object.entries(groupedByBarber).length ===
-          0 && (
+        {serverMode && appointmentPageStatus === "loading" && (
+          <p role="status">
+            {lang === "es" ? "Cargando citas..." : "Loading appointments..."}
+          </p>
+        )}
+
+        {serverMode && appointmentPageStatus === "error" && (
+          <div role="alert">
+            <p>
+              {lang === "es"
+                ? "No se pudieron cargar las citas."
+                : "Could not load appointments."}
+            </p>
+            <button onClick={retryAppointmentPages} className="underline">
+              {lang === "es" ? "Reintentar" : "Retry"}
+            </button>
+          </div>
+        )}
+
+        {(!serverMode || appointmentPageStatus === "ready") &&
+          groupEntries.length === 0 && (
           <p className="text-sm text-gray-500">
             {lang === "es"
               ? "No hay citas con estos filtros."
@@ -283,16 +318,16 @@ function isPastAppointment(appointment) {
           </p>
         )}
 
-        {Object.entries(groupedByBarber).map(
-          ([barberId, list]) => {
+        {groupEntries.map(
+          ([barberId, list, serverGroup]) => {
             const personName = isBarberBusiness
               ? barberMap[barberId] || "Unknown"
               : providerMap[barberId] || "Unknown";
 
-            const total = list.length;
+            const total = serverGroup?.total ?? list.length;
 
             const currentPage =
-              pageByBarber[barberId] || 0;
+              serverGroup?.page ?? (pageByBarber[barberId] || 0);
 
             const totalPages = Math.max(
               1,
@@ -308,10 +343,9 @@ function isPastAppointment(appointment) {
             const end =
               start + APPOINTMENTS_PER_PAGE;
 
-            const pageItems = list.slice(
-              start,
-              end
-            );
+            const pageItems = serverMode
+              ? list
+              : list.slice(start, end);
 
             const isOpen =
               openBarbers[barberId] ?? true;
@@ -427,8 +461,12 @@ function isPastAppointment(appointment) {
                                   <button
                                     type="button"
                                     onClick={() =>
-                                      window.location.href =
-                                        `/customer/reschedule?secret=${a.id}`
+                                      a.secret_link
+                                        ? window.location.assign(
+                                            "/customer/reschedule?secret=" +
+                                            encodeURIComponent(a.secret_link)
+                                          )
+                                        : alert("Private appointment link unavailable.")
                                     }
                                     className="px-3 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold"
                                   >
@@ -463,17 +501,10 @@ function isPastAppointment(appointment) {
 
                                       const { error } =
                                         await supabase
-                                          .from(
-                                            "appointments"
-                                          )
-                                          .update({
-                                            status:
-                                              "cancelled",
-                                          })
-                                          .eq(
-                                            "id",
-                                            a.id
-                                          );
+                                          .rpc("booking_set_appointment_status", {
+        p_appointment_id: a.id,
+        p_status: "cancelled"
+      });
 
                                       if (error) {
                                         console.error(
@@ -524,11 +555,15 @@ function isPastAppointment(appointment) {
                                                     {
                                                       "Content-Type":
                                                         "application/json",
+      Authorization: "Bearer " +
+        ((await supabase.auth.getSession()).data.session?.access_token || ""),
+
                                                     },
 
                                                   body:
                                                     JSON.stringify(
                                                       {
+appointment_id: a.id,
                                                         provider_email:
                                                           providerData.email,
 

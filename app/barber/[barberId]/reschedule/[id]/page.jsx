@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
 
 // Bilingual dictionary
 const t = {
@@ -131,22 +132,52 @@ export default function ReschedulePage() {
     }
 
     // Booked appointments
-    const { data: bookedAppts } = await supabase
-      .from("appointments")
-      .select("*")
-      .eq("barber_id", barberId)
-      .eq("date", selectedDate)
-      .eq("status", "confirmed");
+    const { data: bookedAppts, error: appointmentError } =
+      await loadAppointmentPages(() =>
+        supabase
+          .from("appointments")
+          .select("*")
+          .eq("barber_id", barberId)
+          .eq("date", selectedDate)
+          .eq("status", "confirmed")
+      );
+
+    if (appointmentError) {
+      console.error("Rescheduling availability lookup failed:", appointmentError);
+
+      setAvailableTimes([]);
+      setNewTime("");
+      setLoadingTimes(false);
+
+      alert(
+        lang === "es"
+          ? "No se pudo verificar la disponibilidad."
+          : "Could not verify availability."
+      );
+
+      return;
+    }
 
     const booked = bookedAppts?.map((a) => a.time.slice(0, 5)) || [];
     slots = slots.filter((t) => !booked.includes(t));
 
     // Barber blocks
-    const { data: blocks } = await supabase
+    const { data: blocks, error: blockError } = await loadAppointmentPages(() => supabase
       .from("barber_blocks")
       .select("*")
       .eq("barber_id", barberId)
-      .eq("date", selectedDate);
+      .eq("date", selectedDate));
+
+    if (blockError) {
+      console.error("Blocked hours lookup failed:", blockError);
+      setAvailableTimes([]);
+      setNewTime("");
+      setLoadingTimes(false);
+      alert(lang === "es"
+        ? "No se pudo verificar la disponibilidad."
+        : "Could not verify availability.");
+      return;
+    }
 
     if (blocks && blocks.length > 0) {
       blocks.forEach((block) => {

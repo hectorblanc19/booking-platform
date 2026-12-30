@@ -1,3 +1,4 @@
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
 import { NextResponse } from "next/server";
 import { currencySymbol } from "@/lib/booking-currency.mjs";
 import { Resend } from "resend";
@@ -72,6 +73,19 @@ async function sendGroupNotifications({
   appointments, business, provider, customerName,
   customerEmail, customerPhone, lang, groupId,
 }) {
+  // LOCAL_GROUP_NOTIFICATION_GUARD
+  const notificationUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+
+  if (
+    !notificationUrl ||
+    ["127.0.0.1", "localhost", "[::1]"].includes(
+      new URL(notificationUrl).hostname
+    )
+  ) {
+    console.log("Local group booking: notifications suppressed.");
+    return;
+  }
+
   const spanish = lang !== "en";
   const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL ||
     "https://www.flowpaydr.com").replace(/\/$/, "");
@@ -693,12 +707,12 @@ export async function POST(req) {
 
     // Existing confirmed appointments.
     const { data: existingAppointments, error: existingError } =
-      await supabase
+      await loadAppointmentPages(() => supabase
         .from("appointments")
-        .select("time, duration")
+        .select("id, time, duration")
         .eq("provider_id", provider_id)
         .eq("date", date)
-        .eq("status", "confirmed");
+        .eq("status", "confirmed"));
 
     if (existingError) {
       return json({
@@ -728,11 +742,11 @@ export async function POST(req) {
 
     // Professional blocks.
     const { data: providerBlocks, error: blocksError } =
-      await supabase
+      await loadAppointmentPages(() => supabase
         .from("provider_blocks")
-        .select("start_time, end_time")
+        .select("id, start_time, end_time")
         .eq("provider_id", provider_id)
-        .eq("date", date);
+        .eq("date", date));
 
     if (blocksError) {
       return json({

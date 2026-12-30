@@ -1,3 +1,4 @@
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabaseClient";
 
@@ -45,6 +46,7 @@ export default function BlockingPanel({ barberId, lang }) {
   const tr = t[lang];
 
   const [blocks, setBlocks] = useState([]);
+  const [blocksError, setBlocksError] = useState(false);
   const [date, setDate] = useState("");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -70,13 +72,28 @@ export default function BlockingPanel({ barberId, lang }) {
   }, []);
 
   async function loadBlocks() {
-    const { data } = await supabase
-      .from("barber_blocks")
-      .select("*")
-      .eq("barber_id", barberId)
-      .order("date", { ascending: true });
+    if (!barberId) return;
 
-    setBlocks(data || []);
+    setBlocksError(false);
+
+    const { data, error } = await loadAppointmentPages(() =>
+      supabase.from("barber_blocks")
+        .select("*")
+        .eq("barber_id", barberId)
+    );
+
+    if (error) {
+      console.error("Could not load blocked hours:", error);
+      setBlocksError(true);
+      setBlocks([]);
+      return;
+    }
+
+    setBlocks([...data].sort((a, b) =>
+      String(a.date).localeCompare(String(b.date)) ||
+      String(a.start_time).localeCompare(String(b.start_time)) ||
+      a.id.localeCompare(b.id)
+    ));
   }
 
   async function createBlock() {
@@ -234,7 +251,17 @@ export default function BlockingPanel({ barberId, lang }) {
       {/* List Blocks */}
       <div>
         <h3 className="font-semibold mb-2">{tr.existing}</h3>
-        {blocks.length === 0 && <p>{tr.none}</p>}
+        {blocksError && (
+          <div role="alert">
+            <p>{lang === "es"
+              ? "No se pudieron cargar los bloqueos."
+              : "Could not load blocked hours."}</p>
+            <button onClick={loadBlocks} className="underline">
+              {lang === "es" ? "Reintentar" : "Retry"}
+            </button>
+          </div>
+        )}
+        {!blocksError && blocks.length === 0 && <p>{tr.none}</p>}
 
         {blocks.map((b) => (
           <div

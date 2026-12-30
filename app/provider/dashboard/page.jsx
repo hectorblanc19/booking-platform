@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
 
 import TodaysSchedule from "@/components/business/TodaysSchedule";
 import AllAppointments from "@/components/business/AllAppointments";
@@ -278,13 +279,13 @@ export default function ProviderDashboardPage() {
         const {
           data: appointmentData,
           error: appointmentError,
-        } = await supabase
-          .from("appointments")
-          .select("*")
-          .eq("business_id", providerData.business_id)
-          .eq("provider_id", providerData.id)
-          .order("date", { ascending: true })
-          .order("time", { ascending: true });
+        } = await loadAppointmentPages(() =>
+          supabase
+            .from("appointments")
+            .select("*")
+            .eq("business_id", providerData.business_id)
+            .eq("provider_id", providerData.id)
+        );
 
         if (appointmentError) {
           console.error(

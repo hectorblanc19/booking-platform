@@ -4,6 +4,7 @@ import { currencySymbol } from "@/lib/booking-currency.mjs";
 
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
 
 const serviceNames = {
   Haircut: { es: "Corte", en: "Haircut" },
@@ -29,6 +30,7 @@ export default function CustomerHistory({
   const [search, setSearch] = useState("");
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [historyLoadError, setHistoryLoadError] = useState(false);
   const [sortMode, setSortMode] = useState("recent");
   const [customerPage, setCustomerPage] = useState(1);
   const [historyVisible, setHistoryVisible] = useState(
@@ -39,8 +41,9 @@ export default function CustomerHistory({
     if (!barberId) return;
 
     setLoading(true);
+    setHistoryLoadError(false);
 
-    const { data, error } = await supabase
+    const { data, error } = await loadAppointmentPages(() => supabase
       .from("appointments")
       .select(`
         id,
@@ -55,12 +58,12 @@ export default function CustomerHistory({
         currency,
         notes
       `)
-      .eq("barber_id", barberId)
-      .order("date", { ascending: false })
-      .order("time", { ascending: false });
+      .eq("barber_id", barberId), true);
 
     if (error) {
       console.error("Customer history error:", error);
+      setHistoryLoadError(true);
+      setSelectedCustomer(null);
       setCustomers([]);
       setLoading(false);
       return;
@@ -550,6 +553,17 @@ setSelectedCustomer((currentCustomer) => {
             ? "Cargando clientes..."
             : "Loading customers..."}
         </p>
+      ) : historyLoadError ? (
+        <div role="alert">
+          <p>
+            {lang === "es"
+              ? "No se pudo cargar el historial."
+              : "Could not load customer history."}
+          </p>
+          <button onClick={loadCustomers} className="underline">
+            {lang === "es" ? "Reintentar" : "Retry"}
+          </button>
+        </div>
       ) : visibleCustomers.length === 0 ? (
         <p className="text-sm text-gray-500">
           {search

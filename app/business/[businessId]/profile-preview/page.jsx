@@ -1,4 +1,6 @@
 "use client";
+import { loadCatalogPages } from "@/lib/catalog-pagination.mjs";
+
 
 import { currencySymbol } from "@/lib/booking-currency.mjs";
 
@@ -161,7 +163,7 @@ export default function BusinessProfilePreviewPage() {
       const {
         data: serviceData,
         error: serviceError,
-      } = await supabase
+      } = await loadCatalogPages(() => supabase
         .from("business_services")
         .select(
           `
@@ -175,8 +177,7 @@ export default function BusinessProfilePreviewPage() {
           `
         )
         .eq("business_id", businessId)
-        .eq("is_active", true)
-        .order("name", { ascending: true });
+        .eq("is_active", true), [{"field":"name","descending":false}]);
 
       if (serviceError) {
         console.error(
@@ -193,7 +194,7 @@ export default function BusinessProfilePreviewPage() {
       const {
         data: providerData,
         error: providerError,
-      } = await supabase
+      } = await loadCatalogPages(() => supabase
         .from("providers")
         .select(
           `
@@ -203,8 +204,7 @@ export default function BusinessProfilePreviewPage() {
             photo_url
           `
         )
-        .eq("business_id", businessId)
-        .order("name", { ascending: true });
+        .eq("business_id", businessId), [{"field":"name","descending":false}]);
 
       if (providerError) {
         console.error(
@@ -221,7 +221,7 @@ export default function BusinessProfilePreviewPage() {
       const {
         data: galleryData,
         error: galleryError,
-      } = await supabase
+      } = await loadCatalogPages(() => supabase
         .from("business_gallery")
         .select(
           `
@@ -230,8 +230,7 @@ export default function BusinessProfilePreviewPage() {
             sort_order
           `
         )
-        .eq("business_id", businessId)
-        .order("sort_order", { ascending: true });
+        .eq("business_id", businessId), [{"field":"sort_order","descending":false}]);
 
       if (galleryError) {
         console.error(

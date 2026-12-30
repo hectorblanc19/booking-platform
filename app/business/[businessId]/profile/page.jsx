@@ -1,4 +1,8 @@
 "use client";
+import { loadCatalogPages } from "@/lib/catalog-pagination.mjs";
+
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
+
 
 import { currencySymbol } from "@/lib/booking-currency.mjs";
 
@@ -18,6 +22,7 @@ export default function BusinessProfilePage() {
   const [gallery, setGallery] = useState([]);
   const [businessHours, setBusinessHours] = useState([]);
   const [reviews, setReviews] = useState([]);
+  const [reviewError, setReviewError] = useState(false);
   const [showAllReviews, setShowAllReviews] = useState(false);
 
   const [loading, setLoading] = useState(true);
@@ -70,7 +75,7 @@ export default function BusinessProfilePage() {
         ratingResult,
       ] = await Promise.all([
         supabase.from("businesses").select("*").eq("id", businessId).single(),
-        supabase
+        loadCatalogPages(() => supabase
           .from("business_services")
           .select(`
             id,
@@ -85,9 +90,8 @@ export default function BusinessProfilePage() {
             is_active
           `)
           .eq("business_id", businessId)
-          .eq("is_active", true)
-          .order("name", { ascending: true }),
-        supabase
+          .eq("is_active", true), [{"field":"name","descending":false}]),
+        loadCatalogPages(() => supabase
           .from("providers")
           .select(`
             id,
@@ -95,23 +99,21 @@ export default function BusinessProfilePage() {
             specialty,
             photo_url
           `)
-          .eq("business_id", businessId)
-          .order("name", { ascending: true }),
-        supabase
+          .eq("business_id", businessId), [{"field":"name","descending":false}]),
+        loadCatalogPages(() => supabase
           .from("business_gallery")
           .select(`
             id,
             image_url,
             sort_order
           `)
-          .eq("business_id", businessId)
-          .order("sort_order", { ascending: true }),
+          .eq("business_id", businessId), [{"field":"sort_order","descending":false}]),
         supabase
           .from("business_hours")
           .select("day_of_week, open_time, close_time, is_open")
           .eq("business_id", businessId)
           .order("day_of_week", { ascending: true }),
-        supabase
+        loadAppointmentPages(() => supabase
           .from("ratings")
           .select(`
             id,
@@ -125,8 +127,7 @@ export default function BusinessProfilePage() {
               date
             )
           `)
-          .eq("business_id", businessId)
-          .order("created_at", { ascending: false }),
+          .eq("business_id", businessId)),
       ]);
 
       const { data: businessData, error: businessError } = businessResult;
@@ -157,7 +158,12 @@ export default function BusinessProfilePage() {
       setProviders(providerData || []);
       setGallery(galleryData || []);
       setBusinessHours(businessHoursData || []);
-      setReviews(ratingData || []);
+      setReviewError(Boolean(ratingError));
+
+      setReviews((ratingData || []).sort((a, b) =>
+        String(b.created_at || "").localeCompare(String(a.created_at || "")) ||
+        a.id.localeCompare(b.id)
+      ));
       setAuthorized(true);
     } catch (error) {
       console.error("Public profile load error:", error);
@@ -759,6 +765,13 @@ if (business?.is_blocked === true) {
       case "reviews":
         return (
           <div key="reviews">
+    {reviewError && (
+      <p role="alert" className="text-center p-4">
+        {lang === "es"
+          ? "No se pudieron cargar las reseñas."
+          : "Could not load customer reviews."}
+      </p>
+    )}
             {reviews.length > 0 && (
               <section className="max-w-6xl mx-auto px-5 sm:px-8 py-16 sm:py-20">
                 <SectionLabel

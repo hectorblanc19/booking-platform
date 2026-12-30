@@ -1,4 +1,10 @@
 "use client";
+import { getPublicBusySlots } from "@/lib/public-booking-availability";
+import { loadCatalogPages } from "@/lib/catalog-pagination.mjs";
+
+
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
+
 
 import { currencySymbol } from "@/lib/booking-currency.mjs";
 
@@ -303,13 +309,12 @@ async function loadServices(providerToLoad) {
     return;
   }
 
-  const { data, error } = await supabase
+  const { data, error } = await loadCatalogPages(() => supabase
     .from("business_services")
     .select("*")
     .eq("business_id", businessId)
     .or(`provider_id.eq.${providerToLoad.id},provider_id.is.null`)
-    .eq("is_active", true)
-    .order("name");
+    .eq("is_active", true), [{"field":"name","descending":false}]);
 
   if (error) {
     console.error("Error loading services:", error);
@@ -442,12 +447,12 @@ async function loadServices(providerToLoad) {
         }
 
         const { data: appointments, error: appointmentsError } =
-          await supabase
+          await loadAppointmentPages(() => supabase
             .from("appointments")
-            .select("service_id, service, time, guest_count, status")
+            .select("id, service_id, service, time, guest_count, status")
             .eq("provider_id", provider.id)
             .eq("date", date)
-            .eq("status", "confirmed");
+            .eq("status", "confirmed"));
 
         if (appointmentsError) {
           console.error(
@@ -567,12 +572,7 @@ const {
       const {
         data: appointments,
         error: appointmentsError,
-      } = await supabase
-        .from("appointments")
-        .select("time, duration")
-        .eq("provider_id", provider.id)
-        .eq("date", date)
-        .eq("status", "confirmed");
+      } = await getPublicBusySlots("provider", provider.id, date);
 
       if (appointmentsError) {
         console.error("Error loading appointments:", appointmentsError);
@@ -582,11 +582,11 @@ const {
 
       const existingAppointments = appointments || [];
 
-      const { data: providerBlocks, error: blocksError } = await supabase
+      const { data: providerBlocks, error: blocksError } = await loadAppointmentPages(() => supabase
         .from("provider_blocks")
-        .select("start_time, end_time")
+        .select("id, start_time, end_time")
         .eq("provider_id", provider.id)
-        .eq("date", date);
+        .eq("date", date));
 
       if (blocksError) {
         console.error("Error loading provider blocks:", blocksError);
@@ -927,12 +927,12 @@ const selectedDuration = Number(getCombinedService()?.duration) || 60;
       }
 
       const { data: tourReservations, error: tourCheckError } =
-        await supabase
+        await loadAppointmentPages(() => supabase
           .from("appointments")
-          .select("service_id, service, time, guest_count")
+          .select("id, service_id, service, time, guest_count")
           .eq("provider_id", provider.id)
           .eq("date", appointmentDate)
-          .eq("status", "confirmed");
+          .eq("status", "confirmed"));
 
       if (tourCheckError) {
         console.error("Error checking tour capacity:", tourCheckError);
@@ -1075,12 +1075,7 @@ const selectedDuration = Number(getCombinedService()?.duration) || 60;
   const {
     data: currentAppointments,
     error: checkError,
-  } = await supabase
-    .from("appointments")
-    .select("time, duration")
-    .eq("provider_id", provider.id)
-    .eq("date", appointmentDate)
-    .eq("status", "confirmed");
+  } = await getPublicBusySlots("provider", provider.id, appointmentDate);
 
   if (checkError) {
     console.error("Error checking appointments:", checkError);
@@ -1122,11 +1117,11 @@ const selectedDuration = Number(getCombinedService()?.duration) || 60;
   const {
     data: currentProviderBlocks,
     error: blockCheckError,
-  } = await supabase
+  } = await loadAppointmentPages(() => supabase
     .from("provider_blocks")
-    .select("start_time, end_time")
+    .select("id, start_time, end_time")
     .eq("provider_id", provider.id)
-    .eq("date", appointmentDate);
+    .eq("date", appointmentDate));
 
   if (blockCheckError) {
     console.error("Error checking provider blocks:", blockCheckError);
@@ -1190,6 +1185,7 @@ try {
     const { data, error } = await supabase
       .from("appointments")
       .insert({
+        secret_link: crypto.randomUUID(),
         business_id: businessId,
         currency: business?.currency || "DOP",
         barber_id: null,
@@ -1212,7 +1208,7 @@ try {
         status: "confirmed",
         lang: lang,
       })
-      .select("id")
+      .select("id, secret_link")
       .single();
 
     if (error) {
@@ -1363,7 +1359,7 @@ if (isTourBusiness) {
             date: appointmentDate,
             time: appointmentTime,
 
-            secret_link: `${baseUrl}/customer/${createdAppointment.id}`,
+            secret_link: `${baseUrl}/customer/${encodeURIComponent(createdAppointment.secret_link)}`,
 
             lang: lang,
 
@@ -1402,12 +1398,12 @@ alert(
 
 // /api/book creates a real secret_link for normal provider
 // appointments. Tours still use the appointment id.
-if (!isTourBusiness && createdAppointment?.secret_link) {
+if (createdAppointment?.secret_link) {
   router.push(
     `/customer/${createdAppointment.secret_link}`
   );
 } else {
-  router.push(`/customer/${createdAppointment.id}`);
+  console.error("Booking confirmation link unavailable.");
 }
 } catch (error) {
   console.error(
@@ -1452,18 +1448,18 @@ if (settingsError) {
 
 setProfileSettings(settings || null);
 
-const { data: bar } = await supabase
+const { data: bar } = await loadCatalogPages(() => supabase
       .from("barbers")
       .select("*")
-      .eq("business_id", businessId);
+      .eq("business_id", businessId), []);
 
     setBarbers(bar || []);
 
     const { data: prov, error: providerError } =
-      await supabase
+      await loadCatalogPages(() => supabase
         .from("providers")
         .select("*")
-        .eq("business_id", businessId);
+        .eq("business_id", businessId), []);
 
     if (providerError) {
       console.error(

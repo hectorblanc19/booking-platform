@@ -121,74 +121,84 @@ export default function CustomerSecretPage() {
     loadAppointment();
   }, []);
 
+
   useEffect(() => {
-    if (
-      !appointment ||
-      appointment === "not-found"
-    ) {
-      return;
+    if (!appointment?.id) return;
+
+    const controller = new AbortController();
+    let refreshing = false;
+
+    async function refresh() {
+      if (refreshing || document.hidden) return;
+
+      refreshing = true;
+
+      try {
+        await loadAppointment({
+          silent: true,
+          signal: controller.signal
+        });
+      } finally {
+        refreshing = false;
+      }
     }
 
-    const channel = supabase
-      .channel(
-        `appointment-${appointment.id}`
-      )
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "appointments",
-          filter:
-            `id=eq.${appointment.id}`,
-        },
-        (payload) => {
-          console.log(
-            "Realtime update:",
-            payload
-          );
+    const timer = window.setInterval(refresh, 60000);
 
-          loadAppointment();
-        }
-      )
-      .subscribe();
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
 
     return () => {
-      supabase.removeChannel(channel);
+      controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
     };
-  }, [appointment?.id]);
+  }, [
+    appointment?.id,
+    appointment?.provider_id,
+    appointment?.barber_id,
+    appointment?.business_id,
+    secret
+  ]);
 
-  async function loadAppointment() {
-    // FIRST TRY THE APPOINTMENT ID
-    let {
-      data: appt,
-    } = await supabase
-      .from("appointments")
-      .select("*")
-      .eq("id", secret)
-      .maybeSingle();
 
-    // FALLBACK FOR EXISTING BARBER / OLD SECRET LINKS
-    if (!appt) {
-      const {
-        data: apptBySecret,
-      } = await supabase
-        .from("appointments")
-        .select("*")
-        .eq(
-          "secret_link",
-          secret
-        )
-        .maybeSingle();
+  async function loadAppointment({ silent = false, signal } = {}) {
+    let appt;
 
-      appt = apptBySecret;
-    }
+    try {
+      const response = await fetch("/api/customer/appointment", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ secret }),
+        cache: "no-store", signal
+      });
 
-    if (!appt) {
-      setAppointment(
-        "not-found"
+      const result = await response.json();
+
+      if (signal?.aborted) return;
+      if (response.status === 404) {
+        setAppointment("not-found");
+        return;
+      }
+
+      if (!response.ok || !result.success || !result.appointment) {
+        throw new Error("Appointment lookup failed");
+      }
+
+      appt = result.appointment;
+
+    } catch (error) {
+      if (silent || signal?.aborted) return;
+      console.error("Customer appointment lookup failed:", error);
+
+      alert(
+        lang === "es"
+          ? "No se pudo cargar la cita. Intenta nuevamente."
+          : "Could not load appointment. Please try again."
       );
 
+      setAppointment(previous => previous || "not-found");
       return;
     }
 
@@ -202,6 +212,13 @@ export default function CustomerSecretPage() {
     }
 
     setAppointment(appt);
+
+    if (
+      silent &&
+      appt.provider_id === appointment?.provider_id &&
+      appt.barber_id === appointment?.barber_id &&
+      appt.business_id === appointment?.business_id
+    ) return;
 
     // LOAD BARBER OR GENERIC PROVIDER
     if (appt.provider_id) {
@@ -262,218 +279,36 @@ export default function CustomerSecretPage() {
   }
 
   async function cancelAppointment() {
-    const now = new Date();
+    try {
+      const response = await fetch("/api/customer/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ secret })
+      });
 
-    const apptDateTime =
-      new Date(
-        `${appointment.date}T${appointment.time}`
-      );
+      const result = await response.json();
 
-    if (apptDateTime < now) {
-      alert(
-        lang === "es"
-          ? "La cita ya pasó. No se puede cancelar."
-          : "This appointment has already passed. Cannot cancel."
-      );
-
-      return;
-    }
-
-    // ⭐ UPDATE APPOINTMENT STATUS
-    const {
-      error: cancelError,
-    } = await supabase
-      .from("appointments")
-      .update({
-        status: "cancelled",
-      })
-      .eq(
-        "id",
-        appointment.id
-      );
-
-    if (cancelError) {
-      console.error(
-        "Appointment cancellation error:",
-        cancelError
-      );
-
-      alert(
-        lang === "es"
-          ? "Error cancelando la cita."
-          : "Error cancelling appointment."
-      );
-
-      return;
-    }
-
-    // ⭐ GENERIC PROVIDER CANCELLATION EMAIL
-    if (
-      appointment.provider_id
-    ) {
-      try {
-        const {
-          data: providerData,
-        } = await supabase
-          .from("providers")
-          .select(
-            "name, email"
-          )
-          .eq(
-            "id",
-            appointment.provider_id
-          )
-          .maybeSingle();
-
-        if (
-          providerData?.email
-        ) {
-          const response =
-            await fetch(
-              "/api/send-barber-notification",
-              {
-                method: "POST",
-
-                headers: {
-                  "Content-Type":
-                    "application/json",
-                },
-
-                body:
-                  JSON.stringify({
-                    provider_email:
-                      providerData.email,
-
-                    provider_name:
-                      providerData.name,
-
-                    provider_id:
-                      appointment.provider_id,
-
-                    customer_name:
-                      appointment.customer_name,
-
-                    customer_phone:
-                      appointment.customer_phone,
-
-                    customer_email:
-                      appointment.customer_email ||
-                      null,
-
-                    service:
-                      appointment.service,
-
-                    date:
-                      appointment.date,
-
-                    time:
-                      appointment.time,
-
-                    notes:
-                      appointment.notes ||
-                      null,
-
-                    // TOUR DETAILS
-                    guest_count:
-                      appointment.is_group_booking
-                        ? appointment.guest_count
-                        : null,
-
-                    pickup_location:
-                      appointment.is_group_booking
-                        ? appointment.pickup_location
-                        : null,
-
-                    is_group_booking:
-                      Boolean(
-                        appointment.is_group_booking
-                      ),
-
-                    // Provider must NOT receive
-                    // owner dashboard access
-                    dashboard_link:
-                      null,
-
-                    lang:
-                      appointment.lang ||
-                      lang,
-
-                    notification_type:
-                      "cancelled",
-                  }),
-              }
-            );
-
-          const data =
-            await response.json();
-
-          if (!data.success) {
-            console.error(
-              "Provider cancellation email error:",
-              data
-            );
-          }
-        }
-      } catch (error) {
-        console.error(
-          "Provider cancellation email request failed:",
-          error
-        );
+      if (!response.ok || !result.success) {
+        throw new Error("Cancellation rejected");
       }
+
+      alert(
+        lang === "es"
+          ? "Cita cancelada"
+          : "Appointment cancelled"
+      );
+
+      await loadAppointment();
+
+    } catch (error) {
+      console.error("Customer cancellation failed:", error);
+
+      alert(
+        lang === "es"
+          ? "No se pudo cancelar la cita."
+          : "Could not cancel appointment."
+      );
     }
-
-    // ⭐ KEEP EXISTING BARBER PUSH NOTIFICATION
-    if (
-      appointment.barber_id
-    ) {
-      const notificationLang =
-        appointment.lang ||
-        lang;
-
-      fetch(
-        "/api/push/send",
-        {
-          method: "POST",
-
-          headers: {
-            "Content-Type":
-              "application/json",
-          },
-
-          body:
-            JSON.stringify({
-              role: "business",
-
-              barber_id:
-                appointment.barber_id,
-
-              title:
-                notificationLang ===
-                "es"
-                  ? "Cita Cancelada"
-                  : "Appointment Cancelled",
-
-              message:
-                notificationLang ===
-                "es"
-                  ? `El cliente canceló su cita para el ${appointment.date} a las ${formatTime12(
-                      appointment.time
-                    )}.`
-                  : `Client cancelled their appointment for ${appointment.date} at ${formatTime12(
-                      appointment.time
-                    )}.`,
-            }),
-        }
-      ).catch(() => {});
-    }
-
-    alert(
-      lang === "es"
-        ? "Cita cancelada"
-        : "Appointment cancelled"
-    );
-
-    loadAppointment();
   }
 
   function shareWhatsApp() {

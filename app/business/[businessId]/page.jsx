@@ -1,4 +1,6 @@
 "use client";
+import { loadCatalogPages } from "@/lib/catalog-pagination.mjs";
+
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -58,10 +60,10 @@ export default function BusinessPublicPage() {
 
     setBusiness(biz || null);
 
-    const { data: bar } = await supabase
+    const { data: bar } = await loadCatalogPages(() => supabase
       .from("barbers")
       .select("*")
-      .eq("business_id", businessId);
+      .eq("business_id", businessId), []);
 
     setBarbers(bar || []);
     setLoading(false);

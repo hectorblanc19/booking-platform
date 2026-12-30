@@ -1,10 +1,13 @@
 "use client";
+import { loadCatalogPages } from "@/lib/catalog-pagination.mjs";
+
 
 import { currencySymbol } from "@/lib/booking-currency.mjs";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
+import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
 import BlockingPanel from "@/components/BlockingPanel";
 import ServiceWorkerClient from "@/app/ServiceWorkerClient";
 import CustomerHistory from "@/components/CustomerHistory";
@@ -159,6 +162,8 @@ export default function BarberDashboard() {
 
   const [barberData, setBarberData] = useState(null);
   const [appointments, setAppointments] = useState([]);
+  const [appointmentLoadError, setAppointmentLoadError] = useState(false);
+  const appointmentRequest = useRef(0);
   const [customerHistoryRefresh, setCustomerHistoryRefresh] = useState(0);
   const [view, setView] = useState("today");
   const [loading, setLoading] = useState(true);
@@ -192,7 +197,7 @@ export default function BarberDashboard() {
     .subscribe();
 
   return () => supabase.removeChannel(channel);
-}, []);
+}, [barberId, view]);
 
 // ⭐ Refresh today's availability whenever dashboard is opened
 useEffect(() => {
@@ -213,7 +218,7 @@ useEffect(() => {
   useEffect(() => {
     loadAppointments();
     loadTodayAvailability();
-  }, [view]);
+  }, [view, barberId]);
 
   // ⭐ Load barber profile
 async function loadBarber() {
@@ -235,11 +240,10 @@ async function loadBarber() {
 
   // ⭐ Load gallery photos
 async function loadGallery() {
-  const { data, error } = await supabase
+  const { data, error } = await loadCatalogPages(() => supabase
     .from("barber_gallery")
     .select("*")
-    .eq("barber_id", barberId)
-    .order("created_at", { ascending: false });
+    .eq("barber_id", barberId), [{"field":"created_at","descending":true}]);
 
   if (error) {
     console.error("Error loading gallery:", error);
@@ -407,7 +411,9 @@ async function deleteGalleryPhoto(photoId) {
   loadGallery();
 }
   async function loadAppointments() {
+    const request = ++appointmentRequest.current;
     setLoading(true);
+    setAppointmentLoadError(false);
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -437,26 +443,35 @@ async function deleteGalleryPhoto(photoId) {
       toDate = "2999-12-31";
     }
 
-    let query = supabase
-      .from("appointments")
-      .select("*")
-      .eq("barber_id", barberId)
-      .gte("date", fromDate)
-      .lte("date", toDate)
-      .order("date", { ascending: true })
-      .order("time", { ascending: true });
+    const { data, error } = await loadAppointmentPages(() => {
+      let query = supabase
+        .from("appointments")
+        .select("*")
+        .eq("barber_id", barberId)
+        .gte("date", fromDate)
+        .lte("date", toDate);
 
-    if (view === "past") {
-      const todayStr = today.toLocaleDateString("en-CA");
-      query = query.lt("date", todayStr);
+      if (view === "past") {
+        query = query.lt("date", today.toLocaleDateString("en-CA"));
+      }
+
+      if (view === "cancelled") {
+        query = query.eq("status", "cancelled");
+      }
+
+      return query;
+    });
+
+    if (request !== appointmentRequest.current) return;
+
+    if (error) {
+      console.error("Barber appointments lookup failed:", error);
+      setAppointmentLoadError(true);
+      setAppointments([]);
+    } else {
+      setAppointments(data);
     }
 
-    if (view === "cancelled") {
-      query = query.eq("status", "cancelled");
-    }
-
-    const { data } = await query;
-    setAppointments(data || []);
     setLoading(false);
   }
 
@@ -996,6 +1011,17 @@ return (
       <div className="bg-white rounded-2xl shadow-md p-4 mb-6">
         {loading ? (
           <p className="text-sm text-gray-500">{tr.loading}</p>
+        ) : appointmentLoadError ? (
+          <div role="alert">
+            <p>
+              {lang === "es"
+                ? "No se pudieron cargar las citas."
+                : "Could not load appointments."}
+            </p>
+            <button onClick={loadAppointments} className="underline">
+              {lang === "es" ? "Reintentar" : "Retry"}
+            </button>
+          </div>
         ) : appointments.length === 0 ? (
           <p className="text-sm text-gray-500">{tr.none}</p>
         ) : (

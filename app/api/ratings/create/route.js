@@ -1,78 +1,62 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
-// ⭐ Server-side Supabase client (service role key required for updates)
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY
-);
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(req) {
   try {
-    const body = await req.json();
+    const body = await req.json().catch(() => null);
+
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+    }
 
     const {
-      appointment_id,
-      barber_id,
-      business_id,
-      customer_id,
-      rating,
-      review_text,
+      appointment_id, review_token, rating, review_text
     } = body;
 
-    // ⭐ Validate rating
-    if (!rating || rating < 1 || rating > 5) {
-      return NextResponse.json(
-        { error: "Rating must be between 1 and 5." },
-        { status: 400 }
-      );
+    if (
+      typeof appointment_id !== "string" ||
+      !uuid.test(appointment_id) ||
+      (review_token != null &&
+        (typeof review_token !== "string" || !uuid.test(review_token))) ||
+      !Number.isInteger(rating) ||
+      rating < 1 || rating > 5 ||
+      (review_text != null &&
+        (typeof review_text !== "string" || review_text.length > 2000))
+    ) {
+      return NextResponse.json({ error: "Invalid review" }, { status: 400 });
     }
 
-    // ⭐ Sanitize UUIDs (prevent "undefined" errors)
-    const safeAppointmentId = appointment_id ?? null;
-    const safeBarberId = barber_id ?? null;
-    const safeBusinessId = business_id ?? null;
-    const safeCustomerId = customer_id ?? null;
-
-    // ⭐ Insert rating into "ratings" table
-    const { error: insertError } = await supabase.from("ratings").insert({
-      appointment_id: safeAppointmentId,
-      barber_id: safeBarberId,
-      business_id: safeBusinessId,
-      customer_id: safeCustomerId,
-      rating,
-      review_text,
-    });
-
-    if (insertError) {
-      console.error("Rating insert error:", insertError);
-      return NextResponse.json(
-        { error: "Failed to submit rating." },
-        { status: 500 }
-      );
-    }
-
-    // ⭐ Mark appointment as rated (rating_submitted = true)
-    const { error: updateError } = await supabase
-      .from("appointments")
-      .update({ rating_submitted: true })
-      .eq("id", safeAppointmentId);
-
-    if (updateError) {
-      console.error("Appointment update error:", updateError);
-      return NextResponse.json(
-        { error: "Rating saved, but failed to update appointment." },
-        { status: 500 }
-      );
-    }
-
-    // ⭐ Success
-    return NextResponse.json({ success: true });
-  } catch (err) {
-    console.error("Rating API error:", err);
-    return NextResponse.json(
-      { error: "Server error submitting rating." },
-      { status: 500 }
+    const supabase = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL,
+      process.env.SUPABASE_SERVICE_ROLE_KEY
     );
+
+    const { data, error } = await supabase.rpc(
+      "booking_submit_invited_review",
+      {
+        p_appointment: appointment_id,
+        p_token: review_token ?? null,
+        p_rating: rating,
+        p_review: review_text ?? null,
+      }
+    );
+
+    if (error || !data) {
+      return NextResponse.json({ error: "Unable to save review" }, { status: 500 });
+    }
+
+    if (data.success) {
+      return NextResponse.json({ success: true });
+    }
+
+    const status = data.code === "ALREADY_RATED" ? 409 :
+      data.code === "INVALID_INVITATION" ? 404 :
+      data.code === "INVALID_REVIEW" ? 400 : 500;
+
+    return NextResponse.json(data, { status });
+  } catch {
+    return NextResponse.json({ error: "Unable to save review" }, { status: 500 });
   }
 }

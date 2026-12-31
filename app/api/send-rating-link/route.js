@@ -105,7 +105,19 @@ export async function POST(req) {
     const tr = TR[langCode];
 
     // ⭐ Build rating link WITH LANGUAGE
-    const ratingLink = `https://flowpaydr.com/rate/${appointment_id}?lang=${langCode}`;
+    const { data: reviewToken, error: tokenError } = await supabase.rpc(
+  "booking_issue_review_token",
+  { p_appointment: appt.id }
+);
+
+if (tokenError || typeof reviewToken !== "string") {
+  return NextResponse.json(
+    { error: "Unable to prepare review invitation" },
+    { status: 500 }
+  );
+}
+
+const ratingLink = `https://www.flowpaydr.com/rate/${appt.id}?lang=${langCode}&token=${encodeURIComponent(reviewToken)}`;
 
     // ⭐ Send rating email
     const { error: emailError } = await resend.emails.send({

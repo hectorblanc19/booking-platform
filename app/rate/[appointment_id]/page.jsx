@@ -1,167 +1,190 @@
-"use client";
+﻿"use client";
 
 import { use, useState, useEffect } from "react";
 
-export default function RatePage({ params }) {
-  // ⭐ FIX 1: unwrap params (Next.js 16)
+const TR = {
+  en: {
+    notFound: "Review invitation not available",
+    alreadyRated: "Thank you for your review",
+    alreadyRatedText: "You already rated this appointment.",
+    thanks: "Thank you!",
+    thanksText: "Your review was submitted successfully.",
+    title: "Rate your experience",
+    placeholder: "Write a review (optional)",
+    submit: "Submit Review",
+    saving: "Submitting...",
+    selectRating: "Please select a rating.",
+    error: "Unable to submit your review. Please try again.",
+    loading: "Loading...",
+    stars: "stars",
+  },
+  es: {
+    notFound: "Invitación de reseña no disponible",
+    alreadyRated: "Gracias por tu reseña",
+    alreadyRatedText: "Ya calificaste esta cita.",
+    thanks: "¡Gracias!",
+    thanksText: "Tu reseña fue enviada correctamente.",
+    title: "Califica tu experiencia",
+    placeholder: "Escribe una reseña (opcional)",
+    submit: "Enviar Reseña",
+    saving: "Enviando...",
+    selectRating: "Por favor selecciona una calificación.",
+    error: "No se pudo enviar tu reseña. Inténtalo nuevamente.",
+    loading: "Cargando...",
+    stars: "estrellas",
+  },
+};
+
+export default function RatePage({ params, searchParams }) {
   const { appointment_id } = use(params);
-  const appointmentId = appointment_id;
+  const query = use(searchParams);
+
+  const token = typeof query.token === "string" ? query.token : null;
+  const requestedLang = query.lang === "en" ? "en" : "es";
 
   const [loading, setLoading] = useState(true);
   const [appointment, setAppointment] = useState(null);
   const [rating, setRating] = useState(0);
   const [review, setReview] = useState("");
   const [submitted, setSubmitted] = useState(false);
-  const [animateSuccess, setAnimateSuccess] = useState(false);
+  const [saving, setSaving] = useState(false);
 
-  // ⭐ Language dictionary
-  const t = {
-    en: {
-      notFoundTitle: "Appointment not found",
-      alreadyRatedTitle: "Thank you for your review",
-      alreadyRatedText: "You already rated this appointment.",
-      thanksTitle: "Thank you!",
-      thanksText: "Your review was submitted successfully.",
-      rateTitle: "Rate your experience",
-      placeholder: "Write a review (optional)",
-      submit: "Submit Review",
-      selectRating: "Please select a rating.",
-      loading: "Loading...",
-    },
-    es: {
-      notFoundTitle: "Cita no encontrada",
-      alreadyRatedTitle: "Gracias por tu reseña",
-      alreadyRatedText: "Ya calificaste esta cita.",
-      thanksTitle: "¡Gracias!",
-      thanksText: "Tu reseña fue enviada correctamente.",
-      rateTitle: "Califica tu experiencia",
-      placeholder: "Escribe una reseña (opcional)",
-      submit: "Enviar Reseña",
-      selectRating: "Por favor selecciona una calificación.",
-      loading: "Cargando...",
-    },
-  };
+  const lang = appointment?.lang || requestedLang;
+  const t = TR[lang];
 
-  // ⭐ Fetch appointment info
   useEffect(() => {
-    async function fetchAppointment() {
+    let active = true;
+
+    async function load() {
+      setLoading(true);
+      setAppointment(null);
+      setRating(0);
+      setSubmitted(false);
+
       try {
-        const res = await fetch(`/api/rate/get?id=${appointmentId}`);
+        const qs = new URLSearchParams({ id: appointment_id });
+        if (token) qs.set("token", token);
+
+        const res = await fetch(`/api/rate/get?${qs}`, {
+          cache: "no-store",
+          referrerPolicy: "no-referrer",
+        });
+
+        if (!res.ok) return;
+
         const data = await res.json();
 
-        setRating(0); // reset stars
-        setAppointment(data);
-      } catch (err) {
-        console.error("Error loading appointment:", err);
+        if (active &&
+            data.appointment_id === appointment_id &&
+            ["es", "en"].includes(data.lang)) {
+          setAppointment(data);
+        }
+      } catch {
+        if (active) setAppointment(null);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
 
-    fetchAppointment();
-  }, [appointmentId]);
+    load();
+    return () => { active = false; };
+  }, [appointment_id, token]);
 
-  // ⭐ Determine language from appointment
-  const lang = appointment?.lang === "es" ? "es" : "en";
+  async function submitRating() {
+    if (saving || !appointment) return;
+    if (!rating) return alert(t.selectRating);
 
-  // ⭐ Loading state
-  if (loading) return <p>{t[lang].loading}</p>;
+    setSaving(true);
 
-  // ⭐ Appointment not found
-  if (!appointment) {
-    return (
-      <div className="p-6 text-center">
-        <h2 className="text-xl font-bold">{t[lang].notFoundTitle}</h2>
-      </div>
-    );
+    try {
+      const res = await fetch("/api/ratings/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          appointment_id,
+          review_token: token,
+          rating,
+          review_text: review,
+        }),
+      });
+
+      const data = await res.json();
+
+      if (res.ok && data.success) {
+        setSubmitted(true);
+      } else if (data.code === "ALREADY_RATED") {
+        setAppointment(a => ({ ...a, rating_submitted: true }));
+      } else {
+        alert(t.error);
+      }
+    } catch {
+      alert(t.error);
+    } finally {
+      setSaving(false);
+    }
   }
 
-  // ⭐ Already rated
+  if (loading) return <p className="p-6">{t.loading}</p>;
+
+  if (!appointment) {
+    return <h2 className="p-6 text-center text-xl font-bold">{t.notFound}</h2>;
+  }
+
   if (appointment.rating_submitted) {
     return (
       <div className="p-6 text-center">
-        <h2 className="text-xl font-bold">{t[lang].alreadyRatedTitle}</h2>
-        <p>{t[lang].alreadyRatedText}</p>
+        <h2 className="text-xl font-bold">{t.alreadyRated}</h2>
+        <p>{t.alreadyRatedText}</p>
       </div>
     );
   }
 
-  // ⭐ After submitting (with success animation)
   if (submitted) {
     return (
       <div className="p-6 text-center">
-        {animateSuccess && (
-          <div className="flex justify-center mb-4">
-            <div className="animate-bounce text-green-500 text-6xl">✔</div>
-          </div>
-        )}
-        <h2 className="text-2xl font-bold mb-4">{t[lang].thanksTitle}</h2>
-        <p>{t[lang].thanksText}</p>
+        <div className="animate-bounce text-green-500 text-6xl">✔</div>
+        <h2 className="text-2xl font-bold mb-4">{t.thanks}</h2>
+        <p>{t.thanksText}</p>
       </div>
     );
-  }
-
-  // ⭐ Submit rating
-  async function submitRating() {
-    if (rating === 0) return alert(t[lang].selectRating);
-
-    const res = await fetch("/api/ratings/create", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        // ⭐ FIX 2: correct field name from API response
-        appointment_id: appointment.appointment_id,
-        barber_id: appointment.barber_id,
-        business_id: appointment.business_id,
-        customer_id: appointment.customer_id || null,
-        rating,
-        review_text: review,
-      }),
-    });
-
-    const data = await res.json();
-
-    if (data.success) {
-      setAnimateSuccess(true);
-      setSubmitted(true);
-    } else {
-      alert("Error submitting review.");
-    }
   }
 
   return (
     <div className="p-6 max-w-lg mx-auto">
-      <h2 className="text-2xl font-bold mb-4">{t[lang].rateTitle}</h2>
+      <h2 className="text-2xl font-bold mb-4">{t.title}</h2>
 
-      {/* ⭐ Star rating */}
       <div className="flex gap-2 mb-4">
-        {[1, 2, 3, 4, 5].map((star) => (
-          <span
+        {[1, 2, 3, 4, 5].map(star => (
+          <button
             key={star}
+            type="button"
+            aria-label={`${star} ${t.stars}`}
+            aria-pressed={rating === star}
             onClick={() => setRating(star)}
-            className={`cursor-pointer text-3xl transition-all duration-200 ${
+            className={`text-4xl transition-all ${
               rating >= star ? "text-yellow-400" : "text-gray-300"
-            } hover:scale-125 active:scale-150`}
+            }`}
           >
-            ⭐
-          </span>
+            {rating >= star ? "★" : "☆"}
+          </button>
         ))}
       </div>
 
-      {/* ⭐ Review Text */}
       <textarea
         className="w-full p-3 border rounded mb-4"
         rows={4}
-        placeholder={t[lang].placeholder}
+        maxLength={2000}
+        placeholder={t.placeholder}
         value={review}
-        onChange={(e) => setReview(e.target.value)}
+        onChange={e => setReview(e.target.value)}
       />
 
       <button
+        disabled={saving}
         onClick={submitRating}
-        className="w-full bg-blue-600 text-white py-3 rounded-lg font-semibold hover:bg-blue-700 transition-all"
+        className="w-full bg-blue-600 text-white py-3 rounded-lg font-semibold disabled:opacity-50"
       >
-        {t[lang].submit}
+        {saving ? t.saving : t.submit}
       </button>
     </div>
   );

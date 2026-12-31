@@ -1,7 +1,6 @@
 "use client";
 import { loadCatalogPages } from "@/lib/catalog-pagination.mjs";
 
-import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
 
 
 import { currencySymbol } from "@/lib/booking-currency.mjs";
@@ -113,21 +112,13 @@ export default function BusinessProfilePage() {
           .select("day_of_week, open_time, close_time, is_open")
           .eq("business_id", businessId)
           .order("day_of_week", { ascending: true }),
-        loadAppointmentPages(() => supabase
-          .from("ratings")
-          .select(`
-            id,
-            rating,
-            review_text,
-            created_at,
-            appointment_id,
-            appointments (
-              customer_name,
-              service,
-              date
-            )
-          `)
-          .eq("business_id", businessId)),
+        fetch(`/api/ratings/public?businessId=${encodeURIComponent(businessId)}`)
+  .then(async res => {
+    if (!res.ok) throw new Error("Unable to load reviews");
+    const body = await res.json();
+    return { data: body.reviews, error: null };
+  })
+  .catch(error => ({ data: [], error })),
       ]);
 
       const { data: businessData, error: businessError } = businessResult;
@@ -819,13 +810,7 @@ if (business?.is_blocked === true) {
   {reviews
     .slice(0, showAllReviews ? reviews.length : 3)
     .map((review) => {
-      const appointment = Array.isArray(review.appointments)
-        ? review.appointments[0]
-        : review.appointments;
-
-      const customerName =
-        appointment?.customer_name?.trim() ||
-        (lang === "es" ? "Cliente" : "Customer");            
+      const customerName = lang === "es" ? "Cliente" : "Customer";
                     return (
                       <article
                         key={review.id}
@@ -849,20 +834,9 @@ if (business?.is_blocked === true) {
                             {customerName}
                           </p>
             
-                          <p
-                            className="mt-1 text-xs font-semibold"
-                            style={{ color: brandColor }}
-                          >
-                            ✓ {lang === "es"
-                              ? "Cliente verificado"
-                              : "Verified customer"}
-                          </p>
+                          {review.verified && <p className="mt-1 text-xs font-semibold" style={{ color: brandColor }}>{lang === "es" ? "Cliente verificado" : "Verified customer"}</p>}
             
-                          {appointment?.service && (
-                            <p className="mt-2 text-xs text-gray-500">
-                              {appointment.service}
-                            </p>
-                          )}
+
                         </div>
                        </article>
                     );

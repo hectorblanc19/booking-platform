@@ -390,18 +390,18 @@ export default function BusinessProfilePreviewPage() {
       <main>
         {/* HERO */}
         <section className="relative">
-          <div className="relative h-[360px] sm:h-[440px] lg:h-[520px] overflow-hidden bg-gray-900">
+          <div className={`relative h-[360px] sm:h-[440px] overflow-hidden bg-gray-900 ${profile?.desktop_cover_layout === "full" ? "lg:grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:h-auto lg:min-h-[440px]" : "lg:h-[520px]"}` }>
             <img
               src={coverImage}
               alt={business.name}
-              className="absolute inset-0 w-full h-full object-cover object-center"
+              className={`absolute inset-0 w-full h-full object-cover object-center ${profile?.desktop_cover_layout === "full" ? "lg:relative lg:inset-auto lg:h-auto lg:max-h-[620px] lg:object-contain lg:self-center" : ""}` }
             />
 
             {/* Softer horizontal overlay.
                 Darker behind the text on the left,
                 much lighter over the business photo on the right. */}
             <div
-              className="absolute inset-0"
+              className={`absolute inset-0 ${profile?.desktop_cover_layout === "full" ? "lg:hidden" : ""}` }
               style={{
                 background:
                   "linear-gradient(90deg, rgba(0,0,0,0.58) 0%, rgba(0,0,0,0.28) 42%, rgba(0,0,0,0.06) 75%, rgba(0,0,0,0.02) 100%)",
@@ -410,18 +410,18 @@ export default function BusinessProfilePreviewPage() {
 
             {/* Small bottom gradient for depth */}
             <div
-              className="absolute inset-0"
+              className={`absolute inset-0 ${profile?.desktop_cover_layout === "full" ? "lg:hidden" : ""}` }
               style={{
                 background:
                   "linear-gradient(to top, rgba(0,0,0,0.22) 0%, transparent 45%)",
               }}
             />
 
-            <div className="relative z-10 max-w-6xl mx-auto px-5 sm:px-8 h-full flex items-end pb-10 sm:pb-14">
+            <div className={`relative z-10 max-w-6xl mx-auto px-5 sm:px-8 h-full flex items-end pb-10 sm:pb-14 ${profile?.desktop_cover_layout === "full" ? "lg:mx-0 lg:w-full lg:h-auto lg:self-center lg:items-center lg:px-12 lg:py-12" : ""}` }>
               <div className="max-w-3xl text-white">
                 {logoImage && (
                   <div
-                    className={`mb-5 bg-white overflow-hidden flex items-center justify-center shadow-xl ${themeStyles.logo}`}
+                    className={`mb-5 bg-white overflow-hidden flex items-center justify-center shadow-xl ${themeStyles.logo} ${profile?.show_hero_logo === false ? "lg:hidden" : ""}`}
                   >
                     <img
                       src={logoImage}
@@ -442,7 +442,7 @@ export default function BusinessProfilePreviewPage() {
                 </p>
 
                 <h1
-                  className={`text-4xl sm:text-6xl leading-tight ${themeStyles.heroTitle}`}
+                  className={`text-4xl sm:text-6xl leading-tight ${themeStyles.heroTitle} ${profile?.show_hero_name === false ? "lg:hidden" : ""}`}
                 >
                   {business.name}
                 </h1>

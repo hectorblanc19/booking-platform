@@ -1213,7 +1213,7 @@ if (business?.is_blocked === true) {
       <main>
         {/* HERO */}
         <section className="relative">
-          <div className="relative bg-gray-900 overflow-hidden sm:h-[440px] lg:h-[520px]">
+          <div className={`relative bg-gray-900 overflow-hidden sm:h-[440px] ${profile?.desktop_cover_layout === "full" ? "lg:grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:h-auto lg:min-h-[440px]" : "lg:h-[520px]"}` }>
             {/* PUBLIC LANGUAGE SWITCHER */}
             <div className="absolute top-4 right-4 sm:top-6 sm:right-6 z-30">
               <div className="flex items-center rounded-full bg-black/55 backdrop-blur-sm border border-white/25 p-1 shadow-lg">
@@ -1250,14 +1250,14 @@ if (business?.is_blocked === true) {
             <img
               src={coverImage}
               alt={business.name}
-              className="relative sm:absolute sm:inset-0 w-full h-auto sm:h-full object-contain sm:object-cover object-center block"
+              className={`relative sm:absolute sm:inset-0 w-full h-auto sm:h-full object-contain sm:object-cover object-center block ${profile?.desktop_cover_layout === "full" ? "lg:relative lg:inset-auto lg:h-auto lg:max-h-[620px] lg:object-contain lg:self-center" : ""}` }
             />
 
             {/* Softer horizontal overlay.
                 Darker behind the text on the left,
                 much lighter over the business photo on the right. */}
             <div
-              className="absolute inset-0 hidden sm:block"
+              className={`absolute inset-0 hidden sm:block ${profile?.desktop_cover_layout === "full" ? "lg:hidden" : ""}` }
               style={{
                 background:
                   "linear-gradient(90deg, rgba(0,0,0,0.58) 0%, rgba(0,0,0,0.28) 42%, rgba(0,0,0,0.06) 75%, rgba(0,0,0,0.02) 100%)",
@@ -1266,14 +1266,14 @@ if (business?.is_blocked === true) {
 
             {/* Small bottom gradient for depth */}
             <div
-              className="absolute inset-0 hidden sm:block"
+              className={`absolute inset-0 hidden sm:block ${profile?.desktop_cover_layout === "full" ? "lg:hidden" : ""}` }
               style={{
                 background:
                   "linear-gradient(to top, rgba(0,0,0,0.22) 0%, transparent 45%)",
               }}
             />
 
-            <div className="relative z-10 max-w-6xl mx-auto px-5 sm:px-8 py-7 sm:py-0 sm:h-full flex items-end sm:pb-14">
+            <div className={`relative z-10 max-w-6xl mx-auto px-5 sm:px-8 py-7 sm:py-0 sm:h-full flex items-end sm:pb-14 ${profile?.desktop_cover_layout === "full" ? "lg:mx-0 lg:w-full lg:h-auto lg:self-center lg:items-center lg:px-12 lg:py-12" : ""}` }>
               <div className="max-w-3xl text-white">
                 {profile?.show_hero_logo !== false && logoImage && (
                   <div

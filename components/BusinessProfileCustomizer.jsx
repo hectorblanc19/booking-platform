@@ -22,6 +22,7 @@ const DEFAULT_PROFILE = {
   cover_url: null,
   show_hero_logo: true,
   show_hero_name: true,
+  desktop_cover_layout: "banner",
   theme: "modern",
   brand_color: "#2563EB",
   about: "",
@@ -217,6 +218,7 @@ const MAX_GALLERY_IMAGES = 10;
           cover_url,
           show_hero_logo,
           show_hero_name,
+          desktop_cover_layout,
             theme,
              brand_color,            
              about,
@@ -262,6 +264,8 @@ setProfile({
   cover_url: data.cover_url || null,
   show_hero_logo: data.show_hero_logo ?? true,
   show_hero_name: data.show_hero_name ?? true,
+  desktop_cover_layout: data.desktop_cover_layout === "full"
+    ? "full" : "banner",
   theme: data.theme || "modern",
   brand_color: data.brand_color || "#2563EB",
         about: data.about || "",
@@ -533,6 +537,7 @@ setProfile({
     business_id: businessId,
     show_hero_logo: profile.show_hero_logo,
     show_hero_name: profile.show_hero_name,
+  desktop_cover_layout: profile.desktop_cover_layout,
     theme: profile.theme,
     brand_color: profile.brand_color,
     about: profile.about.trim() || null,
@@ -1201,6 +1206,7 @@ async function removeGalleryImage(item) {
   cover_url: profile.cover_url,
   show_hero_logo: profile.show_hero_logo,
   show_hero_name: profile.show_hero_name,
+  desktop_cover_layout: profile.desktop_cover_layout,
   theme: profile.theme,
   brand_color: profile.brand_color,
         about: profile.about.trim() || null,
@@ -1325,6 +1331,7 @@ async function removeGalleryImage(item) {
   cover_url: profile.cover_url,
   show_hero_logo: profile.show_hero_logo,
   show_hero_name: profile.show_hero_name,
+  desktop_cover_layout: profile.desktop_cover_layout,
   theme: profile.theme,
   brand_color: profile.brand_color,
         about: profile.about.trim() || null,
@@ -1669,11 +1676,11 @@ async function removeGalleryImage(item) {
               </p>
 
               {profile.cover_url ? (
-                <div className="w-full h-40 rounded-xl border bg-gray-50 overflow-hidden mb-4">
+                <div className={`w-full rounded-xl border bg-gray-50 overflow-hidden mb-4 ${profile.desktop_cover_layout === "full" ? "h-64" : "h-40"}`}>
                   <img
                     src={profile.cover_url}
                     alt="Business cover"
-                    className="w-full h-full object-cover"
+                    className={`w-full h-full ${profile.desktop_cover_layout === "full" ? "object-contain" : "object-cover"}`}
                   />
                 </div>
               ) : (
@@ -1742,7 +1749,41 @@ async function removeGalleryImage(item) {
             </div>
           </div>
 
-          {/* HERO DISPLAY OPTIONS */}
+          {/* DESKTOP COVER STYLE */}
+  <div className="mt-5 border border-gray-200 rounded-xl p-4">
+    <label className="block font-semibold text-gray-900">
+      {lang === "es"
+        ? "Estilo de portada en computadora"
+        : "Desktop cover style"}
+
+      <select
+        className="mt-3 w-full border rounded-lg p-3"
+        value={profile.desktop_cover_layout}
+        onChange={(e) =>
+          updateProfile("desktop_cover_layout", e.target.value)
+        }
+      >
+        <option value="banner">
+          {lang === "es"
+            ? "Portada panoramica"
+            : "Full-width banner"}
+        </option>
+        <option value="full">
+          {lang === "es"
+            ? "Imagen completa - sin recortar"
+            : "Complete image - no cropping"}
+        </option>
+      </select>
+    </label>
+
+    <p className="text-sm text-gray-500 mt-2">
+      {lang === "es"
+        ? "Este ajuste no cambia la vista del celular."
+        : "This setting does not change the mobile layout."}
+    </p>
+  </div>
+
+  {/* HERO DISPLAY OPTIONS */}
           <div className="mt-5 border border-gray-200 rounded-xl p-4 bg-gray-50/50">
             <div className="mb-4">
               <p className="font-semibold text-gray-900">

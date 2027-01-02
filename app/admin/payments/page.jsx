@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
+import PaymentReminderSettings from "./PaymentReminderSettings";
 import { loadAppointmentPages } from "@/lib/business-appointments-pagination.mjs";
 
 export default function AdminPayments() {
@@ -10,6 +11,7 @@ export default function AdminPayments() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [reminderBusiness, setReminderBusiness] = useState(null);
 
   const [selectedBusiness, setSelectedBusiness] = useState(null);
   const [historyBusiness, setHistoryBusiness] = useState(null);
@@ -649,6 +651,14 @@ export default function AdminPayments() {
 
                           <button
                             type="button"
+                            onClick={() => setReminderBusiness(business)}
+                            className="border border-gray-200 bg-white px-4 py-2 rounded-lg text-sm font-black hover:bg-gray-50 transition"
+                          >
+                            Reminders
+                          </button>
+
+                          <button
+                            type="button"
                             onClick={() => setHistoryBusiness(business)}
                             className="border border-gray-200 bg-white px-4 py-2 rounded-lg text-sm font-black hover:bg-gray-50 transition"
                           >
@@ -664,6 +674,14 @@ export default function AdminPayments() {
           )}
         </section>
       </div>
+
+      {reminderBusiness && (
+        <PaymentReminderSettings
+          key={reminderBusiness.id}
+          business={reminderBusiness}
+          onClose={() => setReminderBusiness(null)}
+        />
+      )}
 
       {/* EDIT BILLING MODAL */}
       {billingBusiness && (
